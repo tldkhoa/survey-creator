@@ -65,7 +65,7 @@
     "webpack-merge": "^5.8.0",
     "webpack-svgstore-plugin": "4.0.1",
     "autoprefixer": "^10.4.17",
-    "postcss": "8.4.31",
+    "postcss": "8.5.10",
     "postcss-calc": "9.0.1",
     "postcss-cli": "10.1.0",
     "postcss-fail-on-warn": "0.2.1"
