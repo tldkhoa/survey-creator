@@ -9,13 +9,104 @@ import {
   ItemValue,
   QuestionTextModel,
   ComponentCollection,
-  QuestionCheckboxModel
+  QuestionCheckboxModel,
+  QuestionCommentModel,
+  settings as surveySettings,
+  surveyLocalization
 } from "survey-core";
 import { ConditionEditor, ConditionEditorItemsBuilder } from "../../src/property-grid/condition-survey";
+import { editorLocalization } from "../../src/editorLocalization";
 import { settings, EmptySurveyCreatorOptions } from "../../src/creator-settings";
-import { title } from "process";
+import { PropertyGridModelTester } from "./property-grid.base";
+import { ActionContainer } from "survey-core";
 
 export * from "../../src/components/link-value";
+
+function setDoubleBraces() {
+  surveySettings.expressionVariableDelimiters = { start: "{{", end: "}}" };
+}
+function resetBraces() {
+  surveySettings.expressionVariableDelimiters = { start: "{", end: "}" };
+}
+
+test("Condition editor dropdown popup list UI uses creator locale when list is empty", () => {
+  const prevDefault = surveyLocalization.defaultLocale;
+  try {
+    surveyLocalization.defaultLocale = "de";
+    const survey = new SurveyModel({
+      elements: [{ type: "text", name: "q1" }]
+    });
+    const conditionEditor = new ConditionEditor(
+      survey,
+      survey.getQuestionByName("q1"),
+      new EmptySurveyCreatorOptions(),
+      "visibleIf"
+    );
+    const questionName = <QuestionDropdownModel>(
+      conditionEditor.panel.panels[0].getQuestionByName("questionName")
+    );
+    expect(questionName.choices).toHaveLength(0);
+    const dropdownListModel = questionName.dropdownListModel;
+    dropdownListModel["createPopup"]();
+    const popup = dropdownListModel["popupModel"];
+    conditionEditor.editSurvey.processPopupVisiblityChanged(questionName, popup, true);
+    expect(popup.contentComponentData.model.emptyMessage).toBe("No data to display");
+  } finally {
+    surveyLocalization.defaultLocale = prevDefault;
+  }
+});
+
+test("Condition editor uses creator locale for UI, survey locale for survey content", () => {
+  const prevDefault = surveyLocalization.defaultLocale;
+  try {
+    surveyLocalization.defaultLocale = "de";
+    const survey = new SurveyModel({
+      elements: [{ type: "text", name: "question1" }]
+    });
+    const conditionEditor = new ConditionEditor(
+      survey,
+      survey.getQuestionByName("question1"),
+      new EmptySurveyCreatorOptions()
+    );
+    const questionNameQuestion = <QuestionDropdownModel>(
+      conditionEditor.panel.panels[0].getQuestionByName("questionName")
+    );
+    expect(conditionEditor.editSurvey.locale).toBe(survey.locale);
+    expect(questionNameQuestion.placeholder).toBe("Select...");
+  } finally {
+    surveyLocalization.defaultLocale = prevDefault;
+  }
+});
+
+test("Condition editor questionName placeholder uses creator locale, survey stays in survey locale, Bug#7853", () => {
+  const prevCurrent = editorLocalization.currentLocale;
+  surveyLocalization.locales["de"] = { placeholder: "de-placeholder" };
+  surveyLocalization.locales["fr"] = { placeholder: "fr-placeholder" };
+  try {
+    // Creator (UI) locale is "de", while the edited survey content locale is "fr".
+    editorLocalization.currentLocale = "de";
+    const survey = new SurveyModel({
+      elements: [{ type: "text", name: "question1" }]
+    });
+    survey.locale = "fr";
+    const conditionEditor = new ConditionEditor(
+      survey,
+      survey.getQuestionByName("question1"),
+      new EmptySurveyCreatorOptions()
+    );
+    const questionNameQuestion = <QuestionDropdownModel>(
+      conditionEditor.panel.panels[0].getQuestionByName("questionName")
+    );
+    // The survey itself must stay in "fr"...
+    expect(survey.locale).toBe("fr");
+    // ...but the condition editor UI (the questionName placeholder) must use the creator "de" locale.
+    expect(questionNameQuestion.placeholder).toBe("de-placeholder");
+  } finally {
+    editorLocalization.currentLocale = prevCurrent;
+    delete surveyLocalization.locales["de"];
+    delete surveyLocalization.locales["fr"];
+  }
+});
 
 test("Items Builder, simple test", () => {
   var builder = new ConditionEditorItemsBuilder();
@@ -54,7 +145,7 @@ test("Setup simple panel", () => {
 
 test("Add condition", () => {
   var survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "text", name: "q1" },
       { type: "text", name: "q" },
       { type: "text", name: "q2" }
@@ -82,7 +173,7 @@ test("Add condition", () => {
 });
 test("Do not delete the only condition, but clear it", () => {
   var survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "text", name: "q1" },
       { type: "text", name: "q" },
       { type: "text", name: "q2" }
@@ -105,7 +196,7 @@ test("Do not delete the only condition, but clear it", () => {
 
 test("addCondition quotes - https://surveyjs.answerdesk.io/ticket/details/T2679", () => {
   var survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "text", name: "q1" },
       { type: "dropdown", name: "q2" }
     ]
@@ -120,7 +211,7 @@ test("addCondition quotes - https://surveyjs.answerdesk.io/ticket/details/T2679"
 });
 test("Apostrophes in answers break VisibleIf - https://github.com/surveyjs/editor/issues/476", () => {
   var survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "text", name: "q1" },
       { type: "dropdown", name: "q2" }
     ]
@@ -289,8 +380,9 @@ test("allCondtionQuestions for choices in a question", () => {
 
   const editor = new ConditionEditor(survey, question.choices[0]);
   const condQuestions = editor.allConditionQuestions;
-  expect(condQuestions).toHaveLength(1);
-  expect(condQuestions[0].value).toEqual("q2");
+  expect(condQuestions).toHaveLength(2);
+  expect(condQuestions[0].value).toEqual("q1");
+  expect(condQuestions[1].value).toEqual("q2");
 });
 test("allCondtionQuestions for matrix column", () => {
   var survey = new SurveyModel();
@@ -614,6 +706,7 @@ test("enabled operators", () => {
       "equal",
       "notequal",
       "anyof",
+      "noneof",
       "greater",
       "less",
       "greaterorequal",
@@ -630,6 +723,7 @@ test("enabled operators", () => {
       "contains",
       "notcontains",
       "anyof",
+      "noneof",
       "allof"
     ]
   );
@@ -648,7 +742,7 @@ test("enabled operators", () => {
     ]
   );
   checkFun("qFile", ["empty", "notempty"]);
-  checkFun("qImagepicker", ["empty", "notempty", "equal", "notequal", "anyof"]);
+  checkFun("qImagepicker", ["empty", "notempty", "equal", "notequal", "anyof", "noneof"]);
 });
 test("Keep condition value on changing operation when it possible", () => {
   var survey = new SurveyModel({
@@ -668,7 +762,7 @@ test("Keep condition value on changing operation when it possible", () => {
   panel.getQuestionByName("operator").value = "empty";
   expect(panel.getQuestionByName("questionValue").isEmpty()).toBeTruthy();
 });
-test("Selectbase + anyof", () => {
+test("Selectbase + anyof / noneof", () => {
   var survey = new SurveyModel({
     elements: [
       { name: "q1", type: "text" },
@@ -684,6 +778,14 @@ test("Selectbase + anyof", () => {
     "dropdown"
   );
   panel.getQuestionByName("operator").value = "anyof";
+  expect(panel.getQuestionByName("questionValue").getType()).toEqual(
+    "checkbox"
+  );
+  panel.getQuestionByName("operator").value = "equal";
+  expect(panel.getQuestionByName("questionValue").getType()).toEqual(
+    "dropdown"
+  );
+  panel.getQuestionByName("operator").value = "noneof";
   expect(panel.getQuestionByName("questionValue").getType()).toEqual(
     "checkbox"
   );
@@ -754,6 +856,11 @@ test("Add apostrophes to string value", () => {
   panel.getQuestionByName("operator").value = "equal";
   panel.getQuestionByName("questionValue").value = ["item1", 1];
   expect(editor.text).toEqual("{question2} = ['item1', 1]");
+
+  panel.getQuestionByName("questionName").value = "question1";
+  panel.getQuestionByName("operator").value = "noneof";
+  panel.getQuestionByName("questionValue").value = ["item1", 1];
+  expect(editor.text).toEqual("{question1} noneof ['item1', 1]");
 });
 test("Parse expressions", () => {
   var survey = new SurveyModel({
@@ -881,6 +988,9 @@ test("Change questionName in panel", () => {
 
   panel.getQuestionByName("operator").value = "equal";
   expect(panel.getQuestionByName("questionValue").getType()).toEqual("radiogroup");
+
+  panel.getQuestionByName("operator").value = "noneof";
+  expect(panel.getQuestionByName("questionValue").getType()).toEqual("checkbox");
 });
 test("Create expression from scratch", () => {
   var survey = new SurveyModel({
@@ -1012,9 +1122,12 @@ test("anyof/allof is enabled on editing, Bug #804", () => {
   const opQuestion = <QuestionDropdownModel>panel.getQuestionByName("operator");
   opQuestion.onOpenedCallBack();
   const opChoices = opQuestion.choices;
-  const itemValue = ItemValue.getItemByValue(opChoices, "anyof");
-  expect(itemValue.isEnabled).toBeFalsy();
-  expect(itemValue.isVisible).toBeFalsy();
+  const itemValueAnyOf = ItemValue.getItemByValue(opChoices, "anyof");
+  expect(itemValueAnyOf.isEnabled).toBeFalsy();
+  expect(itemValueAnyOf.isVisible).toBeFalsy();
+  const itemValueNoneOf = ItemValue.getItemByValue(opChoices, "noneof");
+  expect(itemValueNoneOf.isEnabled).toBeFalsy();
+  expect(itemValueNoneOf.isVisible).toBeFalsy();
 });
 test("remove operators", () => {
   var survey = new SurveyModel({
@@ -1058,7 +1171,7 @@ test("Change operators via callback", () => {
   });
   const question = survey.getQuestionByName("q1");
   const options = new EmptySurveyCreatorOptions();
-  let evnt_questionType: string = "";
+  let evnt_questionType = "";
   options.isConditionOperatorEnabled = (questionName: string, question: Question, operator: string, isEnabled: boolean): boolean => {
     if (questionName === "q2" && ["contains", "anyof"].indexOf(operator) > -1) return false;
     evnt_questionType = question.getType();
@@ -1098,7 +1211,7 @@ test("Show complex question in the condition builder", () => {
   });
   const question = survey.getQuestionByName("q1");
   const options = new EmptySurveyCreatorOptions();
-  options.showTitlesInExpressions = true;
+  options.useElementTitles = true;
   let editor = new ConditionEditor(survey, question, options, "visibleIf");
   expect(editor.allConditionQuestions).toHaveLength(4);
   let panel = editor.panel.panels[0];
@@ -1247,7 +1360,7 @@ test("show calculated values", () => {
   expect(questionName.choices[0].value).toEqual("q2");
   expect(questionName.choices[1].value).toEqual("val1");
 });
-test("options.maxLogicItemsInCondition, hide `Add Condition` on exceeding the value", () => {
+test("options.logicMaxItemsInCondition, hide `Add Condition` on exceeding the value", () => {
   var survey = new SurveyModel({
     elements: [
       { name: "q1", type: "text" },
@@ -1256,7 +1369,7 @@ test("options.maxLogicItemsInCondition, hide `Add Condition` on exceeding the va
   });
   var question = survey.getQuestionByName("q1");
   var options = new EmptySurveyCreatorOptions();
-  options.maxLogicItemsInCondition = 2;
+  options.logicMaxItemsInCondition = 2;
   options.getObjectDisplayName = (
     obj: any,
     area: string,
@@ -1564,7 +1677,7 @@ test("questionName title visibility", () => {
 });
 test("isModified", () => {
   const survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "text", name: "q1" },
       { type: "text", name: "q" },
       { type: "text", name: "q2" }
@@ -1781,7 +1894,7 @@ test("Check errors for logic popup", () => {
 test("Change the default operator", () => {
   settings.logic.defaultOperator = "anyof";
   var survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "checkbox", name: "q1", choices: [1, 2, 3] },
       { type: "dropdown", name: "q2", choices: [1, 2, 3] }
     ]
@@ -1794,7 +1907,7 @@ test("Change the default operator", () => {
 });
 test("Add unwrapped value if checkbox valuePropertyName is set", () => {
   var survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "checkbox", name: "q1", choices: ["apple", "banana", "orange"], valuePropertyName: "fruit" },
       { type: "text", name: "q2", "visibleIf": "{q1-unwrapped} allof ['apple', 'orange']" }
     ]
@@ -1820,7 +1933,7 @@ test("Add unwrapped value if checkbox valuePropertyName is set", () => {
 test("Condition editor and question value cssClasses", () => {
   ComponentCollection.Instance.add({ name: "comp1", questionJSON: { "type": "dropdown", name: "q", choices: [1, 2, 3] } });
   const survey = new SurveyModel({
-    questions: [
+    elements: [
       { type: "comp1", name: "q1", choices: [1, 2, 3] },
       { type: "dropdown", name: "q2", choices: [1, 2, 3] },
       { type: "text", name: "q3" }
@@ -1839,6 +1952,45 @@ test("Condition editor and question value cssClasses", () => {
   expect(comp.contentQuestion).toBeTruthy();
   expect(comp.contentQuestion.cssClasses.content).toContain("sd-question__content");
   ComponentCollection.Instance.clear();
+});
+test("Condition editor for a component that wraps matrixdropdown, Bug#7879", () => {
+  ComponentCollection.Instance.add({
+    name: "test7879",
+    questionJSON: {
+      type: "matrixdropdown",
+      columns: [
+        { name: "Column 1", cellType: "radiogroup", showInMultipleColumns: true }
+      ],
+      choices: [1, 2, 3, 4, 5],
+      rows: ["Row 1", "Row 2"]
+    }
+  });
+  try {
+    const survey = new SurveyModel({
+      elements: [
+        { type: "test7879", name: "question2" },
+        { type: "text", name: "question3" }
+      ]
+    });
+    const editor = new ConditionEditor(survey, survey.getQuestionByName("question3"));
+    const panel = editor.panel.panels[0];
+    const nameQuestion = <QuestionDropdownModel>panel.getQuestionByName("questionName");
+    // The component should expose the inner matrix cells (as a plain matrixdropdown does),
+    // not the whole component whose value is an object.
+    expect(nameQuestion.choices.map(c => c.value)).toEqual([
+      "question2.Row 1.Column 1",
+      "question2.Row 2.Column 1"
+    ]);
+    nameQuestion.value = "question2.Row 1.Column 1";
+    const valueQuestion = panel.getQuestionByName("questionValue");
+    expect(valueQuestion.getType()).toEqual("radiogroup");
+    expect((<QuestionRadiogroupModel>valueQuestion).choices.map(c => c.value)).toEqual([1, 2, 3, 4, 5]);
+    valueQuestion.value = 3;
+    // The expression must reference the inner cell and must not contain "[object Object]".
+    expect(editor.text).toEqual("{question2.Row 1.Column 1} = 3");
+  } finally {
+    ComponentCollection.Instance.clear();
+  }
 });
 test("Hide search for conjunction", () => {
   var survey = new SurveyModel({
@@ -1904,4 +2056,514 @@ test("Do not show comment for other if storeOthersAsComment is true/false", () =
   expect(radioQuestion2.otherItem.value).toBe("other");
   expect(radioQuestion2.showOtherItem).toBeTruthy();
   expect(radioQuestion2.comment).toBe("foo");
+});
+test("Show two radiogroups with the same valueName", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { name: "q1", type: "radiogroup", choices: [1, 2, 3], valueName: "radio" },
+      { name: "q2", type: "radiogroup", choices: [4, 5, 6], valueName: "radio" },
+      { name: "q3", type: "radiogroup", choices: [6, 8, 9], valueName: "radio" },
+      { name: "test", type: "text" }
+    ]
+  });
+  const question = survey.getQuestionByName("test");
+  const conditionEditor = new ConditionEditor(survey, question, undefined, "visibleIf");
+  expect(conditionEditor.panel.panelCount).toBe(1);
+  const panel = conditionEditor.panel.panels[0];
+  const questionName = <QuestionDropdownModel>panel.getQuestionByName("questionName");
+  expect(questionName.choices).toHaveLength(1);
+  expect(questionName.choices[0].value).toBe("radio");
+  //expect(questionName.choices[0].text).toBe("q1");
+  questionName.value = "radio";
+  const questionValue = <QuestionDropdownModel>panel.getQuestionByName("questionValue");
+  expect(questionValue.getType()).toBe("radiogroup");
+  expect(questionValue.choices).toHaveLength(8);
+});
+test("addCondition quotes in items values - Bug#10512", () => {
+  const survey = new SurveyModel({
+    questions: [
+      { type: "text", name: "q1" },
+      { type: "radiogroup", name: "q2", choices: ["item1\"s", "item2\"s\"after", "before\"item3", "Before \"With Quotes\""] }
+    ]
+  });
+  const editor = new ConditionEditor(survey, survey.getQuestionByName("q1"));
+  expect(editor.panel.panels).toHaveLength(1);
+  const panel = editor.panel.panels[0];
+  expect(panel.getQuestionByName("operator").value).toEqual("equal");
+  panel.getQuestionByName("questionName").value = "q2";
+  const questionValue = panel.getQuestionByName("questionValue");
+  expect(questionValue.getType()).toBe("radiogroup");
+  expect((<QuestionRadiogroupModel>questionValue).choices).toHaveLength(4);
+  questionValue.value = questionValue.choices[0].value;
+  expect(editor.text).toEqual("{q2} = 'item1\\\"s'");
+  questionValue.value = questionValue.choices[1].value;
+  expect(editor.text).toEqual("{q2} = 'item2\\\"s\\\"after'");
+  questionValue.value = questionValue.choices[2].value;
+  expect(editor.text).toEqual("{q2} = 'before\\\"item3'");
+  questionValue.value = questionValue.choices[3].value;
+  expect(editor.text).toEqual("{q2} = 'Before \\\"With Quotes\\\"'");
+});
+test("Show question in the list when editing question choices/rows/columns, Bug#7178", () => {
+  const survey = new SurveyModel({
+    questions: [
+      { type: "radiogroup", name: "q1", choices: ["item1", "item2"] }
+    ]
+  });
+  const q1 = survey.getQuestionByName("q1");
+  const editor = new ConditionEditor(survey, q1.choices[0]);
+  expect(editor.panel.panels).toHaveLength(1);
+  const panel = editor.panel.panels[0];
+  expect(panel.getQuestionByName("questionName").choices).toHaveLength(1);
+  expect(panel.getQuestionByName("questionName").choices[0].value).toBe("q1");
+});
+test("Expression validation #7362", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "radiogroup", name: "q2" }
+    ]
+  });
+  const options = new EmptySurveyCreatorOptions();
+  options.expressionsValidateVariables = true;
+  const q1 = survey.getQuestionByName("q1");
+  const propertyGrid = new PropertyGridModelTester(q1, options);
+  const visibleIfQuestion = propertyGrid.survey.getQuestionByName("visibleIf");
+
+  visibleIfQuestion.value = "bs+{";
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(visibleIfQuestion.errors[0].text).toBe("Syntax error.");
+  expect(q1.visibleIf).toBeFalsy();
+
+  visibleIfQuestion.value = "foo";
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(visibleIfQuestion.errors[0].text).toBe("Semantic error.");
+  expect(q1.visibleIf).toBeFalsy();
+
+  visibleIfQuestion.value = "{q3} = 1";
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(visibleIfQuestion.errors[0].text).toBe("Unknown variable: \"q3\".");
+  expect(q1.visibleIf).toBeFalsy();
+
+  visibleIfQuestion.value = "foo({q1})";
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(visibleIfQuestion.errors[0].text).toBe("Unknown function: \"foo\".");
+  expect(q1.visibleIf).toBeFalsy();
+
+  visibleIfQuestion.value = "{q2} = 1";
+  expect(visibleIfQuestion.errors).toHaveLength(0);
+  expect(q1.visibleIf).toBe("{q2} = 1");
+
+  visibleIfQuestion.value = "age({q2}) > 18";
+  expect(visibleIfQuestion.errors).toHaveLength(0);
+  expect(q1.visibleIf).toBe("age({q2}) > 18");
+});
+
+test("Keep invalid visibleIf text after switching edited object, Issue#7495", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2" }
+    ]
+  });
+  const q1 = survey.getQuestionByName("q1");
+  const q2 = survey.getQuestionByName("q2");
+  const propertyGrid = new PropertyGridModelTester(q1);
+  const invalidExpression = "bs+{";
+
+  let visibleIfQuestion = propertyGrid.survey.getQuestionByName("visibleIf");
+  visibleIfQuestion.value = invalidExpression;
+
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(q1.visibleIf).toBeFalsy();
+  expect((<any>q1)["errored_visibleIf"]).toBe(invalidExpression);
+
+  propertyGrid.obj = q2;
+  propertyGrid.obj = q1;
+
+  visibleIfQuestion = propertyGrid.survey.getQuestionByName("visibleIf");
+  expect(q1.visibleIf).toBeFalsy();
+  expect(visibleIfQuestion.value).toBe(invalidExpression);
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(visibleIfQuestion.errors[0].text).toBe("Syntax error.");
+
+  visibleIfQuestion.value = "{q2} = 1";
+  expect(visibleIfQuestion.errors).toHaveLength(0);
+  expect((<any>q1)["errored_visibleIf"]).toBeUndefined();
+});
+
+test("Do expression validation onload #7362", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        "type": "text",
+        "name": "question1",
+        "visibleIf": "{question2}",
+        "enableIf": "bd+{",
+        "defaultValueExpression": "age({question2})",
+        "requiredIf": "ages({question1})"
+      }
+    ]
+  });
+  const options = new EmptySurveyCreatorOptions();
+  options.expressionsValidateVariables = true;
+
+  const q1 = survey.getQuestionByName("question1");
+  const propertyGrid = new PropertyGridModelTester(q1, options);
+
+  const visibleIfQuestion = propertyGrid.survey.getQuestionByName("visibleIf");
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(visibleIfQuestion.errors[0].text).toBe("Unknown variable: \"question2\".");
+
+  const enableIfQuestion = propertyGrid.survey.getQuestionByName("enableIf");
+  expect(enableIfQuestion.errors).toHaveLength(1);
+  expect(enableIfQuestion.errors[0].text).toBe("Syntax error.");
+
+  const defaultValueExpressionQuestion = propertyGrid.survey.getQuestionByName("defaultValueExpression");
+  expect(defaultValueExpressionQuestion.errors).toHaveLength(1);
+  expect(defaultValueExpressionQuestion.errors[0].text).toBe("Unknown variable: \"question2\".");
+
+  const requiredIfQuestion = propertyGrid.survey.getQuestionByName("requiredIf");
+  expect(requiredIfQuestion.errors).toHaveLength(1);
+  expect(requiredIfQuestion.errors[0].text).toBe("Unknown function: \"ages\".");
+});
+test("Calculated values expression validation #7362", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        "type": "text",
+        "name": "q1",
+      }
+    ],
+    calculatedValues: [
+      {
+        name: "calc1",
+        expression: "{q2}"
+      },
+    ]
+  });
+
+  const options = new EmptySurveyCreatorOptions();
+  options.expressionsValidateVariables = true;
+  const propertyGrid = new PropertyGridModelTester(survey, options);
+  const matrix = propertyGrid.survey.getQuestionByName("calculatedValues") as QuestionMatrixDynamicModel;
+  expect(matrix).toBeTruthy();
+  expect(matrix.visibleRows).toHaveLength(1);
+  const row = matrix.visibleRows[0];
+  row.showDetailPanel();
+  const expressionQuestion = row.detailPanel.getQuestionByName("expression");
+  expect(expressionQuestion.errors).toHaveLength(1);
+});
+
+test("checkbox expression choices validation #7362", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "checkbox",
+        choices: [{ value: 1, visibleIf: "{q2} = 1" }],
+        name: "q1",
+      }
+    ],
+  });
+
+  const q1 = survey.getQuestionByName("q1") as QuestionCheckboxModel;
+  expect(q1.choices[0].visibleIf).toBe("{q2} = 1");
+  const options = new EmptySurveyCreatorOptions();
+  options.expressionsValidateVariables = true;
+  const propertyGrid = new PropertyGridModelTester(q1, options);
+  const matrix = propertyGrid.survey.getQuestionByName("choices") as QuestionMatrixDynamicModel;
+  expect(matrix).toBeTruthy();
+  expect(matrix.visibleRows).toHaveLength(1);
+  const row = matrix.visibleRows[0];
+  const renderedRow = matrix.renderedTable.rows[0];
+  const container = <ActionContainer>renderedRow.cells[renderedRow.cells.length - 1].item.value;
+  const action = container.getActionById("show-detail");
+  action.action();
+  expect(row.isDetailPanelShowing).toBeTruthy();
+  expect(q1.choices[0].visibleIf).toBe("{q2} = 1");
+  const expressionQuestion = row.detailPanel.getQuestionByName("visibleIf");
+  expect(expressionQuestion.value).toBe("{q2} = 1");
+  expect(expressionQuestion.errors).toHaveLength(1);
+  expressionQuestion.value = "{q2} = 2";
+  expect(expressionQuestion.errors).toHaveLength(1);
+  expressionQuestion.value = "{q1} = 2";
+  expect(q1.choices[0].visibleIf).toBe("{q1} = 2");
+  expect(expressionQuestion.errors).toHaveLength(0);
+});
+
+test("less annoying expression checks #7362", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "checkbox",
+        name: "q1",
+      }
+    ],
+  });
+
+  const q1 = survey.getQuestionByName("q1") as QuestionCheckboxModel;
+  const options = new EmptySurveyCreatorOptions();
+  options.expressionsValidateVariables = true;
+  const propertyGrid = new PropertyGridModelTester(q1, options);
+  const visibleIf = <QuestionCommentModel>propertyGrid.survey.getQuestionByName("visibleIf");
+
+  expect(visibleIf.textUpdateMode).toBe("onBlur");
+  visibleIf.onInput({ target: { value: "{u = 1" } });
+  expect(visibleIf.textUpdateMode).toBe("onBlur");
+  expect(visibleIf.errors).toHaveLength(0);
+
+  visibleIf.value = "{u = 1";
+  expect(visibleIf.textUpdateMode).toBe("onTyping");
+  expect(visibleIf.errors).toHaveLength(1);
+  expect(visibleIf.value).toBe("{u = 1");
+  expect(q1.visibleIf).toBeFalsy();
+
+  expect(visibleIf.textUpdateMode).toBe("onTyping");
+  visibleIf.onInput({ target: { value: "{q1} = 1" } });
+  expect(visibleIf.errors).toHaveLength(0);
+  expect(visibleIf.value).toBe("{q1} = 1");
+  expect(visibleIf.textUpdateMode).toBe("onBlur");
+});
+test("less annoying expression checks for properties with values correct & incorrect #7362", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "checkbox",
+        name: "q1",
+        visibleIf: "{q1} = 1",
+        enableIf: "{q2} = 1"
+      }
+    ],
+  });
+
+  const q1 = survey.getQuestionByName("q1") as QuestionCheckboxModel;
+  const options = new EmptySurveyCreatorOptions();
+  options.expressionsValidateVariables = true;
+  const propertyGrid = new PropertyGridModelTester(q1, options);
+  const visibleIf = <QuestionCommentModel>propertyGrid.survey.getQuestionByName("visibleIf");
+  expect(visibleIf.textUpdateMode).toBe("onBlur");
+  expect(visibleIf.value).toBe("{q1} = 1");
+  expect(visibleIf.errors).toHaveLength(0);
+  const enableIf = <QuestionCommentModel>propertyGrid.survey.getQuestionByName("enableIf");
+  expect(enableIf.textUpdateMode).toBe("onTyping");
+  expect(enableIf.value).toBe("{q2} = 1");
+  expect(enableIf.errors).toHaveLength(1);
+});
+
+test("expression validation with multiple errors", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        "type": "text",
+        "name": "q1",
+        "visibleIf": "{q11} = {q12} = {q13}",
+        "requiredIf": "foo() = foo() = bar()",
+        "enableIf": "foo({q2}) = foo({q2}) = bar({q2})",
+      }
+    ]
+  });
+  const options = new EmptySurveyCreatorOptions();
+  options.expressionsValidateVariables = true;
+
+  const q1 = survey.getQuestionByName("q1");
+  const propertyGrid = new PropertyGridModelTester(q1, options);
+
+  const visibleIfQuestion = propertyGrid.survey.getQuestionByName("visibleIf");
+  expect(visibleIfQuestion.errors).toHaveLength(1);
+  expect(visibleIfQuestion.errors[0].text).toBe("Unknown variables: \"q11, q12, q13\".");
+
+  const requiredIfQuestion = propertyGrid.survey.getQuestionByName("requiredIf");
+  expect(requiredIfQuestion.errors).toHaveLength(1);
+  expect(requiredIfQuestion.errors[0].text).toBe("Unknown functions: \"foo, bar\".");
+
+  const enableIfQuestion = propertyGrid.survey.getQuestionByName("enableIf");
+  expect(enableIfQuestion.errors).toHaveLength(1);
+  expect(enableIfQuestion.errors[0].text).toBe("Unknown functions: \"foo, bar\".");
+});
+
+test("Items Builder with double braces", () => {
+  setDoubleBraces();
+  var builder = new ConditionEditorItemsBuilder();
+  var items = builder.build("{{question1}} = 1");
+  expect(items).toHaveLength(1);
+  expect(items[0].questionName).toEqual("question1");
+  expect(items[0].operator).toEqual("equal");
+  expect(items[0].value).toEqual(1);
+  resetBraces();
+});
+
+test("Condition editor toExpression with double braces", () => {
+  setDoubleBraces();
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "question1" },
+      { type: "text", name: "question2" },
+      { type: "text", name: "question3" }
+    ]
+  });
+  var conditionEditor = new ConditionEditor(
+    survey,
+    survey.getQuestionByName("question3")
+  );
+  conditionEditor.text = "{{question1}} = 2";
+  expect(conditionEditor.panel.panelCount).toEqual(1);
+  expect(conditionEditor.text).toEqual("{{question1}} = 2");
+  resetBraces();
+});
+
+test("Condition editor generates expression with double braces", () => {
+  setDoubleBraces();
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2" },
+      { type: "text", name: "q3" }
+    ]
+  });
+  var conditionEditor = new ConditionEditor(
+    survey,
+    survey.getQuestionByName("q3")
+  );
+  conditionEditor.text = "{{q1}} = 1";
+  expect(conditionEditor.panel.panelCount).toEqual(1);
+  var panel = conditionEditor.panel.panels[0];
+  panel.getQuestionByName("questionValue").value = 5;
+  const resultText = conditionEditor.text;
+  expect(resultText).toEqual("{{q1}} = 5");
+  resetBraces();
+});
+
+test("Add condition with double braces", () => {
+  setDoubleBraces();
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2" },
+      { type: "text", name: "q3" }
+    ]
+  });
+  var conditionEditor = new ConditionEditor(
+    survey,
+    survey.getQuestionByName("q3")
+  );
+  conditionEditor.text = "{{q1}} = 1";
+  expect(conditionEditor.panel.panelCount).toEqual(1);
+  conditionEditor.panel.addPanel();
+  expect(conditionEditor.panel.panelCount).toEqual(2);
+  var panel2 = conditionEditor.panel.panels[1];
+  panel2.getQuestionByName("questionName").value = "q2";
+  panel2.getQuestionByName("questionValue").value = 3;
+  const resultText = conditionEditor.text;
+  expect(resultText).toEqual("{{q1}} = 1 and {{q2}} = 3");
+  resetBraces();
+});
+test("Prefer question by name over question by valueName in condition editor, bug#7506", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "slider",
+        name: "q1",
+        title: "Slider Question",
+        validators: [
+          {
+            type: "expression",
+            expression: "{q1} >= 75"
+          }
+        ],
+        min: 70,
+        max: 99,
+        step: 0.1,
+        labelCount: 3
+      },
+      {
+        type: "text",
+        name: "q2",
+        title: "Text Question with valueName q1",
+        valueName: "q1"
+      }
+    ]
+  });
+  const question = survey.getQuestionByName("q1");
+  const conditionEditor = new ConditionEditor(survey, question.validators[0], undefined, "expression");
+  conditionEditor.text = "{q1} >= 75";
+  const panel = conditionEditor.panel.panels[0];
+  const questionName = <QuestionDropdownModel>panel.getQuestionByName("questionName");
+  expect(questionName.choices).toHaveLength(1);
+  expect(questionName.choices[0].value).toBe("q1");
+  const questionValue = panel.getQuestionByName("questionValue");
+  expect(questionValue.getType()).toEqual("slider");
+});
+test("Condition editor: questionValue choices respect survey locale, Bug#7727", () => {
+  const survey = new SurveyModel({
+    locale: "fr",
+    elements: [
+      {
+        type: "radiogroup",
+        name: "q1",
+        choices: [
+          { value: "item1", text: { default: "Yes", fr: "Oui" } },
+          { value: "item2", text: { default: "No", fr: "Non" } }
+        ]
+      },
+      { type: "text", name: "q2" }
+    ]
+  });
+  const q2 = survey.getQuestionByName("q2");
+  const editor = new ConditionEditor(survey, q2, undefined, "visibleIf");
+  const panel = editor.panel.panels[0];
+  panel.getQuestionByName("questionName").value = "q1";
+  const questionValue = panel.getQuestionByName("questionValue");
+  expect(questionValue).toBeTruthy();
+  expect(questionValue.choices[0].text).toBe("Oui");
+  expect(questionValue.choices[1].text).toBe("Non");
+});
+test("Condition editor: allConditionQuestions titles respect survey locale when useElementTitles is true, Bug#7727", () => {
+  const survey = new SurveyModel({
+    locale: "fr",
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "Question 1", fr: "Question 1 en francais" }
+      },
+      {
+        type: "text",
+        name: "q2",
+        title: { default: "Question 2", fr: "Question 2 en francais" }
+      },
+      {
+        type: "text",
+        name: "q3",
+        title: { default: "Question 3", fr: "Question 3 en francais" }
+      }
+    ]
+  });
+  const q3 = survey.getQuestionByName("q3");
+  const options = new EmptySurveyCreatorOptions();
+  options.useElementTitles = true;
+  const editor = new ConditionEditor(survey, q3, options, "visibleIf");
+  expect(editor.allConditionQuestions).toHaveLength(2);
+  expect(editor.allConditionQuestions[0].text).toBe("Question 1 en francais");
+  expect(editor.allConditionQuestions[1].text).toBe("Question 2 en francais");
+});
+test("questionValue title is invisible on selecting a calculated value, Bug#7862", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { name: "q1", type: "text", title: "Question 1" },
+      { name: "q2", type: "text" }
+    ],
+    calculatedValues: [{ name: "val1", expression: "{q1} + 1" }]
+  });
+  const editor = new ConditionEditor(survey, survey.getQuestionByName("q2"), new EmptySurveyCreatorOptions(), "visibleIf");
+  const panel = editor.panel.panels[0];
+  panel.getQuestionByName("questionName").value = "q1";
+  panel.getQuestionByName("operator").value = "equal";
+  const questionValue = <QuestionTextModel>panel.getQuestionByName("questionValue");
+  expect(questionValue.title).toBe("Question 1");
+  expect(questionValue.hasTitle).toBe(true);
+  expect(questionValue.placeholder).toBeFalsy();
+
+  panel.getQuestionByName("questionName").value = "val1";
+  const calcQuestionValue = <QuestionTextModel>panel.getQuestionByName("questionValue");
+  expect(calcQuestionValue.hasTitle).toBe(false);
+  expect(calcQuestionValue.placeholder).toBe("Enter a value...");
 });

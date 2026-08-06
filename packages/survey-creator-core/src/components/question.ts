@@ -20,7 +20,8 @@ import {
   PanelModel,
   classesToSelector,
   QuestionFactory,
-  PopupModel
+  PopupModel,
+  QuestionCompositeModel
 } from "survey-core";
 import { SurveyCreatorModel } from "../creator-base";
 import { editorLocalization, getLocString } from "../editorLocalization";
@@ -36,6 +37,7 @@ import { DropIndicatorPosition } from "../drag-drop-enums";
 import { QuestionToolbox, QuestionToolboxItem } from "../toolbox";
 import { listComponentCss } from "./list-theme";
 import { SurveyHelper } from "../survey-helper";
+import { DomDocumentHelper } from "survey-core";
 
 export interface QuestionBannerParams {
   text: string;
@@ -44,7 +46,15 @@ export interface QuestionBannerParams {
 }
 
 export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
-  @property({ defaultValue: "" }) currentAddQuestionType: string;
+  @property({ defaultValue: "" }) _currentAddQuestionType: string;
+  get currentAddQuestionType(): string {
+    return this._currentAddQuestionType;
+  }
+  set currentAddQuestionType(val: string) {
+    if (!this.creator || this.creator.rememberLastQuestionType) {
+      this._currentAddQuestionType = val;
+    }
+  }
 
   placeholderComponent: string;
   placeholderComponentData: any;
@@ -56,30 +66,21 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     public templateData: SurveyTemplateRendererTemplateData
   ) {
     super(creator, surveyElement);
-    if (
-      surveyElement.isQuestion &&
-      !!surveyElement["setCanShowOptionItemCallback"]
-    ) {
-      (<any>surveyElement).setCanShowOptionItemCallback(
-        (item: ItemValue): boolean => {
-          if (creator.readOnly) return false;
-          if (item !== (<QuestionSelectBase>this.surveyElement).newItem) return true;
-          return (
-            creator.maximumChoicesCount < 1 ||
-            surveyElement["choices"].length < creator.maximumChoicesCount
-          );
-        }
-      );
-    }
     this.checkActionProperties();
     this.dragOrClickHelper = new DragOrClickHelper(this.startDragSurveyElement);
     StringItemsNavigatorBase.setQuestion(this);
   }
-
+  protected onElementTypeRestrictionChanged(elType: string): void {
+    super.onElementTypeRestrictionChanged(elType);
+    if (this.currentAddQuestionType === elType) {
+      this.currentAddQuestionType = "";
+    }
+  }
   protected canSelectElement(): boolean {
     return super.canSelectElement() && this.surveyElement.isInteractiveDesignElement;
   }
   select(model: QuestionAdornerViewModel, event: IPortableEvent) {
+    const document = DomDocumentHelper.getDocument();
     if (!model.canSelectElement()) return;
     const creator = model.creator;
     const selEl = model.surveyElement;
@@ -117,6 +118,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
 
     let result: string = new CssClassBuilder()
       .append("svc-question__content")
+      .append("svc-question__content--composite-question", this.surveyElement instanceof QuestionCompositeModel)
       .append("svc-question__content--" + this.surveyElement.getType(), typeof this.surveyElement.getType === "function")
       .append("svc-question__content--selected", !!this.creator.isElementSelected(this.surveyElement))
       .append("svc-question__content--empty", this.isEmptyElement)
@@ -207,7 +209,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     const question = this.creator.survey.getQuestionByName(name);
     if (!question) return null;
     return {
-      actionText: question.name,
+      actionText: SurveyHelper.getObjectName(question, this.creator.useElementTitles),
       text: this.creator.getLocString("ed.carryForwardChoicesCopied"),
       onClick: () => { this.creator.selectElement(question); }
     };
@@ -236,23 +238,56 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
   }
   protected detachElement(surveyElement: SurveyElement): void {
     if (surveyElement) {
+      if (this.surveyElement instanceof QuestionHtmlModel) {
+        surveyElement.unRegisterFunctionOnPropertyValueChanged("html", "isEmptyAdorner");
+      }
+      if (this.surveyElement instanceof PanelModelBase) {
+        surveyElement.unRegisterFunctionOnPropertiesValueChanged(["rows", "elements"], "isEmptyAdorner");
+      }
       surveyElement.unRegisterFunctionOnPropertyValueChanged("isRequired", "isRequiredAdorner");
       surveyElement.unRegisterFunctionOnPropertiesValueChanged(["inputType", "rateType"], "inputTypeAdorner");
       if (!!surveyElement["setCanShowOptionItemCallback"]) {
         (<any>surveyElement).setCanShowOptionItemCallback(undefined);
       }
+      delete (<any>surveyElement.locDescription).placeholder;
     }
+    this.resetPropertyValue("isEmptyElement");
     super.detachElement(this.element);
   }
   protected attachElement(surveyElement: SurveyElement): void {
     super.attachElement(surveyElement);
     if (surveyElement) {
+      if (
+        surveyElement.isQuestion &&
+        !!surveyElement["setCanShowOptionItemCallback"]
+      ) {
+        (<any>surveyElement).setCanShowOptionItemCallback(
+          (item: ItemValue): boolean => {
+            if (this.creator.readOnly) return false;
+            if (item !== (<QuestionSelectBase>this.surveyElement).newItem) return true;
+            return (
+              this.creator.maxChoices < 1 || surveyElement["choices"].length < this.creator.maxChoices
+            );
+          }
+        );
+      }
+      if (this.surveyElement instanceof QuestionHtmlModel) {
+        surveyElement.registerFunctionOnPropertyValueChanged("html", (newValue: any) => {
+          this.updateIsEmptyElement();
+        }, "isEmptyAdorner");
+      }
+      if (this.surveyElement instanceof PanelModelBase) {
+        surveyElement.registerFunctionOnPropertiesValueChanged(["rows", "elements"], (newValue: any) => {
+          this.updateIsEmptyElement();
+        }, "isEmptyAdorner");
+      }
       surveyElement.registerFunctionOnPropertyValueChanged("isRequired", (newValue: any) => {
         if (this.isActionContainerCreated) {
           const requiredAction = this.actionContainer.getActionById("isrequired");
           this.updateRequiredAction(requiredAction);
         }
       }, "isRequiredAdorner");
+      (<any>surveyElement.locDescription).placeholder = "pe.descriptionPlaceholder";
     }
   }
   get isDraggable() {
@@ -265,7 +300,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     return 0;
   }
   public hover(event: MouseEvent, element: HTMLElement | any) {
-    if (!this.surveyElement.isInteractiveDesignElement) {
+    if (!this.surveyElement || !this.surveyElement.isInteractiveDesignElement) {
       return;
     }
     super.hover(event, element);
@@ -302,10 +337,16 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     }
   }
   private updateActionsLocations(): void {
-    const actions = this.actionContainer.visibleActions;
+    const actions = this.actionContainer.getVisibleActions();
     let switchToStartLocation = false;
     for (var i = actions.length - 1; i >= 0; i--) {
-      if (actions[i].id === "convertTo") switchToStartLocation = true;
+      if (actions[i].id === "convertTo" || actions[i].id === "convertInputType") {
+        actions[i].css = "svc-dropdown-action--convertTo";
+        if (!switchToStartLocation) {
+          actions[i].css += " svc-dropdown-action--convertTo-last";
+        }
+        switchToStartLocation = true;
+      }
       if (!actions[i].innerItem.location) actions[i].innerItem.location = switchToStartLocation ? "start" : "end";
     }
   }
@@ -314,7 +355,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     this.updateActionVisibility("convertTo", operationsAllow && options.allowChangeType);
     this.updateActionVisibilityByProp("isrequired", "isRequired", operationsAllow && options.allowChangeRequired);
     this.updateActionVisibilityByProp("convertInputType", "inputType", options.allowChangeInputType);
-    this.updateActionVisibilityByProp("convertInputType", "rateDisplayMode", options.allowChangeInputType);
+    this.updateActionVisibilityByProp("convertInputType", "rateType", options.allowChangeInputType);
   }
   private updateActionVisibilityByProp(actionName: string, propName: string, allow: boolean): void {
     const prop = Serializer.findProperty(this.surveyElement.getType(), propName);
@@ -322,19 +363,24 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     const isPropReadOnly = this.creator.onIsPropertyReadOnlyCallback(this.surveyElement, prop, prop.readOnly, null, null);
     this.updateActionVisibility(actionName, allow && !isPropReadOnly);
   }
-  public get isEmptyElement(): boolean {
+  get isEmptyElement(): boolean {
+    return this.getPropertyValue("isEmptyElement", undefined, () => this.getIsEmptyElement());
+  }
+  set isEmptyElement(val: boolean) {
+    this.setPropertyValue("isEmptyElement", val);
+  }
+  protected getIsEmptyElement(): boolean {
     if (this.surveyElement instanceof QuestionHtmlModel) {
       return !this.surveyElement.html;
     }
-
     if (this.surveyElement instanceof PanelModelBase) {
       const panel = this.surveyElement as any as PanelModelBase;
-      return (
-        !panel.rows || panel.rows.length <= 0 || panel.elements.length === 0
-      );
+      return !panel.rows || panel.rows.length <= 0 || panel.elements.length === 0;
     }
-
     return false;
+  }
+  protected updateIsEmptyElement() {
+    this.isEmptyElement = this.getIsEmptyElement();
   }
   public get isEmptyTemplate(): boolean {
     if (this.surveyElement instanceof QuestionPanelDynamicModel) {
@@ -368,27 +414,10 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     const isElementSelected = this.creator.selectedElement === element;
     this.dragDropHelper.startDragSurveyElement(event, element, isElementSelected);
     return true;
-  }
+  };
 
   private getConvertToTypes(): Array<QuestionToolboxItem> {
-    const availableItems = this.creator.getAvailableToolboxItems(this.element, false);
-    const itemNames = [];
-    availableItems.forEach(item => {
-      if (itemNames.indexOf(item.typeName) == -1) {
-        itemNames.push(item.typeName);
-      }
-    });
-    const convertClasses: string[] = QuestionConverter.getConvertToClasses(this.currentType, itemNames, true);
-
-    const res = [];
-    convertClasses.forEach((className: string) => {
-      const items = this.creator.toolbox.items.filter(item => item.name == className);
-      if (Array.isArray(items) && items.length > 0) {
-        const item = items[0];
-        res.push(item);
-      }
-    });
-    return res;
+    return this.creator.getAvailableToolboxItems(this.element, false);
   }
 
   private buildDefaultJsonMap(availableItems: QuestionToolboxItem[]) {
@@ -415,13 +444,8 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     (defaultJsons[type] || []).forEach((djson) => {
       if (this.jsonIsCorresponded(djson)) {
         newJson = { ...json };
-        const objJson = this.element.toJSON();
-        const cleanJson = this.cleanDefaultsFromJson(type, djson);
         Object.keys(djson).forEach(p => {
-          if (p != "type" && !newJson[p]) newJson[p] = undefined;
-        });
-        Object.keys(json || {}).forEach(p => {
-          if (p != "type" && !(!objJson[p] || cleanJson[p])) newJson[p] = undefined;
+          if (p != "type" && !newJson.hasOwnProperty(p)) newJson[p] = undefined;
         });
       }
     });
@@ -456,6 +480,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
 
     const actionData: IAction = {
       id: "convertTo",
+      css: "sv-action--convertTo",
       enabled: true,
       visibleIndex: 0,
       title: !!currItem ? currItem.title : editorLocalization.getString("qt." + this.currentType),
@@ -478,18 +503,35 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     newAction.disableHide = true;
     return newAction;
   }
-
-  private jsonsAreCompatible(objJson, json) {
-    let jsonIsCorresponded = true;
-    Object.keys(json).forEach(p => {
-      const question = QuestionFactory.Instance.createQuestion(objJson.type, "question") || this.element;
-      const propertyValue = objJson[p] === undefined ? question.getDefaultPropertyValue(p) : objJson[p];
-      if (p != "type" && !Helpers.isTwoValueEquals(json[p], propertyValue)) jsonIsCorresponded = false;
+  public static checkForNeedDefaultSubitems(items: QuestionToolboxItem[]) {
+    items.filter(i => i.needDefaultSubitem === undefined).forEach((item: QuestionToolboxItem) => {
+      item.needDefaultSubitem = false;
+      if (item.items?.length > 0) {
+        item.needDefaultSubitem = true;
+        item.items.forEach(subitem => {
+          const question = QuestionFactory.Instance.createQuestion(item.json.type, "question");
+          if (QuestionAdornerViewModel.jsonsAreCompatible(question, subitem.json)) item.needDefaultSubitem = false;
+        });
+      }
     });
-    return jsonIsCorresponded;
+  }
+
+  private static jsonsAreCompatible(element: SurveyElement, json: any): boolean {
+    let question = element;
+    const keys = Object.keys(json);
+    for (let i = 0; i < keys.length; i++) {
+      const p = keys[i];
+      if (p === "type") continue;
+      let propertyValue = question.getPropertyValue(p);
+      if (propertyValue === undefined) {
+        propertyValue = p === "type" ? question.getType() : question.getDefaultPropertyValue(p);
+      }
+      if (!Helpers.isTwoValueEquals(json[p], propertyValue)) return false;
+    }
+    return true;
   }
   private jsonIsCorresponded(json: any) {
-    return this.jsonsAreCompatible(this.element.toJSON(), json);
+    return QuestionAdornerViewModel.jsonsAreCompatible(this.element, json);
   }
 
   private toolboxItemIsCorresponded(toolboxItem: QuestionToolboxItem, someItemSelectedAlready: boolean) {
@@ -517,6 +559,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
 
   protected updateQuestionTypeOrSubtypeListModel(listModel: ListModel, subtypeOnly: boolean) {
     const availableItems = this.getConvertToTypes();
+    QuestionAdornerViewModel.checkForNeedDefaultSubitems(availableItems);
     const defaultJsons = this.buildDefaultJsonMap(availableItems);
     const newItems: Array<IAction> = [];
     let lastItem: QuestionToolboxItem;
@@ -540,14 +583,12 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       if (item.items?.length > 0 && this.creator.toolbox.showSubitems) {
         const subactions = [];
         let selectedSubactionLocal: IAction = undefined;
-        let allChildsAreCompatibleToParent = false;
         item.items.forEach(subitem => {
           const subaction = toolboxItemToAction(subitem,);
           if (this.toolboxItemIsCorresponded(subitem, !!selectedAction)) selectedSubactionLocal = subitem;
-          if (this.jsonsAreCompatible(item.json, subitem.json)) allChildsAreCompatibleToParent = true;
           subactions.push(subaction);
         });
-        if (!allChildsAreCompatibleToParent && subactions.length > 0) {
+        if (item.needDefaultSubitem && subactions.length > 0) {
           const defaultSubaction = toolboxItemToAction(item);
           defaultSubaction.id = action.id + "-default";
           defaultSubaction.iconName = undefined;
@@ -592,7 +633,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     });
     this.updateQuestionTypeOrSubtypeListModel(listModel, true);
     const propName = QuestionToolbox.getSubTypePropertyName(this.surveyElement.getType());
-    if (!listModel.selectedItem && !propName) return null;
+    if (listModel.actions.length === 0 || (!listModel.selectedItem && !propName)) return null;
     const actionData: IAction = {
       id: "convertInputType",
       visibleIndex: 1,
@@ -626,7 +667,6 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
   private createDropdownModel(options: { actionData: IAction, items: Array<IAction>, updateListModel: (listModel: ListModel) => void }): Action {
     const newAction = createDropdownActionModel({
       id: options.actionData.id,
-      css: "svc-dropdown-action--convertTo",
       iconName: options.actionData.iconName,
       iconSize: "auto",
       title: options.actionData.title,
@@ -642,18 +682,19 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       horizontalPosition: "center",
       cssClass: "svc-creator-popup",
       cssClasses: listComponentCss,
-    });
+    }, this.creator);
     newAction.popupModel.onVisibilityChanged.add((_: PopupModel, opt: { model: PopupModel, isVisible: boolean }) => {
       if (opt.isVisible) {
         const listModel = newAction.popupModel.contentComponentData.model;
         options.updateListModel(listModel);
+        listModel.flushUpdates();
+        newAction.popupModel.isFocusedContent = listModel.showFilter;
       }
     });
     const listModel = newAction.popupModel.contentComponentData.model;
     // options.updateListModel(listModel);
     if (listModel.selectedItem) newAction.title = listModel.selectedItem.title;
     newAction.popupModel.displayMode = this.creator.isTouch ? "overlay" : "popup";
-    newAction.data.locOwner = this.creator;
     return newAction;
   }
 
@@ -670,7 +711,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     const actionSetup = {
       id: "isrequired",
       ariaRole: "checkbox",
-      css: "svc-action-bar-item--right",
+      css: "svc-action-bar-item--right sv-action--isrequired",
       innerCss: "svc-required-action",
       visibleIndex: 20,
       iconName: "icon-required",
@@ -712,7 +753,6 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     if (!!inputTypeConverter) {
       items.push(inputTypeConverter);
     }
-    items[items.length - 1].css += " svc-dropdown-action--convertTo-last";
     if (typeof element["isRequired"] !== "undefined" && !!element.getType
       && SurveyHelper.isPropertyVisible(element, Serializer.findProperty(element.getType(), "isRequired"), this.creator)) {
       items.push(this.createRequiredAction());
@@ -725,8 +765,8 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
   }
   addNewQuestion = () => {
     this.creator.addNewQuestionInPage((type) => { }, this.surveyElement instanceof PanelModelBase ? this.surveyElement : null,
-      this.currentAddQuestionType || settings.designer.defaultAddQuestionType);
-  }
+      this.currentAddQuestionType || this.creator.defaultAddQuestionType);
+  };
   questionTypeSelectorModel = this.creator.getQuestionTypeSelectorModel((type) => { this.currentAddQuestionType = type; }, this.surveyElement);
   public get addNewQuestionText(): string {
     if (!this.currentAddQuestionType && this.creator)

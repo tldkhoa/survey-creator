@@ -1,7 +1,6 @@
 <script lang="ts">
 import { defineComponent } from "vue";
 import { SurveyCreatorModel } from "survey-creator-core";
-
 //window.survey = new SurveyModel(json);
 
 export default defineComponent({

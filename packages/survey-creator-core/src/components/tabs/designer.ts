@@ -9,7 +9,7 @@ import { assign } from "../../utils/utils";
 import designTabSurveyThemeJSON from "../../designTabSurveyThemeJSON";
 import "./designer.scss";
 
-export const initialSettingsAllowShowEmptyTitleInDesignMode = settings.allowShowEmptyTitleInDesignMode;
+export const initialSettingsAllowShowEmptyTitleInDesignMode = settings.designMode.showEmptyTitles;
 
 export class TabDesignerViewModel extends Base {
   private minSurfaceScaling = 20;
@@ -26,7 +26,7 @@ export class TabDesignerViewModel extends Base {
     "--lbr-spacing-unit": 8,
     "--lbr-corner-radius-unit": 8,
     "--lbr-stroke-unit": 1,
-  }
+  };
 
   @property() newPage: PageModel;
   @property({ defaultValue: false }) showNewPage: boolean;
@@ -80,7 +80,7 @@ export class TabDesignerViewModel extends Base {
   }
   private getNewPageNum(): number {
     const pages = this.survey.pages;
-    const num = pages.length + (this.survey.firstPageIsStarted ? 0 : 1);
+    const num = pages.length + (this.survey.firstPageIsStartPage ? 0 : 1);
     return num > 0 ? num : 1;
   }
   private get canShowNewPage(): boolean {
@@ -166,6 +166,7 @@ export class TabDesignerViewModel extends Base {
     });
     surfaceToolbarItems.push(<IAction>{
       id: "zoomOut",
+      css: "sv-action--zoomOut",
       locTooltipName: "ed.zoomOutTooltip",
       iconName: "icon-zoomout-24x24",
       iconSize: "auto",
@@ -179,6 +180,7 @@ export class TabDesignerViewModel extends Base {
 
     surfaceToolbarItems.push({
       id: "collapseAll",
+      css: "sv-action--collapse-all",
       locTooltipName: "ed.collapseAllTooltip",
       iconName: "icon-collapseall-24x24",
       iconSize: "auto",
@@ -188,6 +190,7 @@ export class TabDesignerViewModel extends Base {
     });
     surfaceToolbarItems.push({
       id: "expandAll",
+      css: "sv-sction--expande-all",
       locTooltipName: "ed.expandAllTooltip",
       iconName: "icon-expandall-24x24",
       iconSize: "auto",
@@ -196,6 +199,7 @@ export class TabDesignerViewModel extends Base {
     });
     surfaceToolbarItems.push({
       id: "lockQuestions",
+      css: "sv-action--lockQuestions",
       locTooltipName: "ed.lockQuestionsTooltip",
       iconName: "icon-questionlock-24x24",
       iconSize: "auto",
@@ -209,7 +213,7 @@ export class TabDesignerViewModel extends Base {
     this.surfaceToolbar.setItems(surfaceToolbarItems);
   }
   private forceLazyRendering() {
-    this.creator.survey.pages.forEach(page => activateLazyRenderingChecks(page.id));
+    this.creator.survey.pages.forEach(page => activateLazyRenderingChecks(this.creator.rootElement?.querySelector(`#${page.id}`)));
   }
 
   private scaleSurface(scaleFactor: number): void {
@@ -284,6 +288,7 @@ export class TabDesignerViewModel extends Base {
   }
   public initSurvey() {
     if (!this.survey) return;
+    this.blockAnimations();
     this.showNewPage = false;
     this.newPage = undefined;
     this.checkNewPage(false);
@@ -301,6 +306,7 @@ export class TabDesignerViewModel extends Base {
     }, "__designer_tab_model__");
     this.designerCss = <any>this.cssUpdater;
     this.pagesController.onSurveyChanged();
+    this.releaseAnimations();
   }
   private updateSurveyScaleStartDimensions() {
     this.survey.staticStartWidth = undefined;
@@ -345,6 +351,7 @@ export class TabDesignerViewModel extends Base {
     this.survey.unRegisterFunctionOnPropertiesValueChanged(["widthMode", "calculatedWidthMode"], "__designer_tab_model__");
   }
   private checkLastPageToDelete(): boolean {
+    if (this.creator.pageEditMode === "bypage") return false;
     if (this.survey.pageCount === 0 || this.survey.isQuestionDragging) return false;
     const lastPage: PageModel = this.survey.pages[this.survey.pageCount - 1];
     if (lastPage.elements.length > 0 || (<any>lastPage).isConverting) return false;
@@ -368,7 +375,7 @@ export class TabDesignerViewModel extends Base {
   private pagesAnimation = new AnimationGroup(this.getPagesAnimationOptions(), (val) => {
     this._pages = val;
     this._pages.forEach(page => delete page["draggedFrom"]);
-  }, () => this._pages)
+  }, () => this._pages);
 
   private getPagesAnimationOptions(): IAnimationGroupConsumer<PageModel> {
     return {
@@ -400,10 +407,10 @@ export class TabDesignerViewModel extends Base {
           options.reorderedItems = [];
           options.addedItems = [droppedPage];
           const ghostPage = new PageModel();
-          ghostPage.setSurveyImpl(droppedPage.survey as SurveyModel);
           ghostPage.title = droppedPage.title;
           ghostPage.num = droppedPage.num;
           ghostPage["isGhost"] = true;
+          ghostPage.setSurveyImpl(droppedPage.survey as SurveyModel);
           options.deletedItems = [ghostPage];
           options.mergedItems.splice(droppedPage["draggedFrom"], 0, ghostPage);
         }

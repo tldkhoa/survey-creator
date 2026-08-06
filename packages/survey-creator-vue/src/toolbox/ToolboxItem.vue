@@ -2,11 +2,11 @@
   <div
     class="svc-toolbox__item"
     role="button"
-    :aria-label="item.tooltip"
-    :title="item.tooltip"
+    :aria-label="item.getTooltip()"
+    :title="item.getTooltip()"
     :class="item.renderedCss"
     @click="viewModel.click($event)"
-    v-key2click
+    v-key2click="{ disableTabStop: !viewModel.toolboxItem.enabled }"
   >
     <span class="svc-toolbox__item-container">
       <SvComponent
@@ -36,7 +36,6 @@ import { key2ClickDirective as vKey2click } from "survey-vue3-ui";
 import { SvComponent } from "survey-vue3-ui";
 import type {
   SurveyCreatorModel,
-  IQuestionToolboxItem,
   ToolboxToolViewModel,
   QuestionToolboxItem,
 } from "survey-creator-core";

@@ -2,11 +2,12 @@ import { Base, LocalizableString, Serializer, JsonObjectProperty, property, Item
 import { SurveyCreatorModel } from "../creator-base";
 import { editorLocalization } from "../editorLocalization";
 import { clearNewLines } from "../utils/utils";
-import { getNextItemValue, getNextValue } from "../utils/creator-utils";
+import { getNextColumnTitle, getNextItemValue, getNextValue } from "../utils/creator-utils";
 import { select } from "../utils/html-element-utils";
 import { ItemValueWrapperViewModel } from "./item-value";
 import { QuestionAdornerViewModel } from "./question";
 import { QuestionRatingAdornerViewModel } from "./question-rating";
+import { DomDocumentHelper, DomWindowHelper } from "survey-core";
 
 export abstract class StringItemsNavigatorBase {
   constructor(protected question: any) { }
@@ -27,14 +28,14 @@ export abstract class StringItemsNavigatorBase {
   protected addNewItems(creator: SurveyCreatorModel, items: any, startIndex: number, itemsToAdd: string[]) {
     let newItems = items.slice();
     const createNewItem = (text: any): ItemValue => {
-      const val = creator.inplaceEditForValues ? text : getNextItemValue(creator.getChoicesItemBaseTitle(), newItems);
+      const val = creator.inplaceEditChoiceValues ? text : getNextItemValue(creator.getChoicesItemBaseTitle(), newItems);
       if (this.question.createItemValue) return this.question.createItemValue(val, text);
       return new ItemValue(val, text);
     };
 
     newItems.splice(startIndex, 1);
     itemsToAdd.forEach((item, offset) => {
-      if (creator.maximumChoicesCount <= 0 || newItems.length < creator.maximumChoicesCount) {
+      if (creator.maxChoices <= 0 || newItems.length < creator.maxChoices) {
         newItems.splice(startIndex + offset, 0, createNewItem(item));
       }
     });
@@ -61,6 +62,9 @@ export abstract class StringItemsNavigatorBase {
       const itemIndex = items.indexOf(item);
       let itemToFocus: MultipleTextItemModel = null;
       if (itemIndex !== -1) {
+        const propertyName = this.getItemsPropertyName(items);
+        const property = Serializer.findProperty(this.question.getType(), propertyName);
+        if (property && !creator.onCollectionItemDeletingCallback(this.question, property, items, item)) return;
         if (itemIndex == 0 && items.length >= 2) itemToFocus = items[1];
         if (itemIndex > 0) itemToFocus = items[itemIndex - 1];
         if (itemToFocus) {
@@ -126,7 +130,7 @@ class StringItemsNavigatorSelectBase extends StringItemsNavigatorBase {
     return [this.question.choices];
   }
   protected addNewItem(creator: SurveyCreatorModel, items: any, text: string = null) {
-    if (creator.maximumChoicesCount && items.length >= creator.maximumChoicesCount) return;
+    if (creator.maxChoices && items.length >= creator.maxChoices) return;
     const itemValue = creator.createNewItemValue(this.question);
     if (!!text) itemValue.value = text;
   }
@@ -164,7 +168,7 @@ class StringItemsNavigatorMatrix extends StringItemsNavigatorBase {
     let titleBase: string;
     let propertyName: string;
     if (items == this.question.columns) {
-      if (creator.maximumColumnsCount && items.length >= creator.maximumColumnsCount) return;
+      if (creator.maxColumns && items.length >= creator.maxColumns) return;
       titleBase = "Column "; propertyName = "columns";
     }
     if (items == this.question.rows) {
@@ -192,8 +196,9 @@ class StringItemsNavigatorMatrixDropdown extends StringItemsNavigatorMatrix {
   }
   protected addNewItem(creator: SurveyCreatorModel, items: any, text: string = null) {
     if (items == this.question.columns) {
-      if (creator.maximumColumnsCount && items.length >= creator.maximumColumnsCount) return;
+      if (creator.maxColumns && items.length >= creator.maxColumns) return;
       var column = new MatrixDropdownColumn(text || getNextValue("Column ", items.map(i => i.value)) as string);
+      column.title = getNextColumnTitle(items);
       this.question.columns.push(column);
       creator.onMatrixDropdownColumnAddedCallback(this.question, column, this.question.columns);
     }
@@ -203,8 +208,7 @@ class StringItemsNavigatorMatrixDropdown extends StringItemsNavigatorMatrix {
     if (items == this.question.columns) {
       let newItems = items.slice(0, startIndex).concat(itemsToAdd.map(text => new MatrixDropdownColumn(text))).concat(items.slice(startIndex + 1));
       this.question[this.getItemsPropertyName(items)] = newItems;
-    }
-    else {
+    } else {
       super.addNewItems(creator, items, startIndex, itemsToAdd);
     }
   }
@@ -263,7 +267,7 @@ export class StringEditorViewModelBase extends Base {
   };
   public afterRender() {
     if (this.connector.focusOnEditor) {
-      if (this.activate()) this.connector.focusOnEditor = false;
+      if (this.activate())this.connector.focusOnEditor = false;
     }
   }
 
@@ -293,7 +297,7 @@ export class StringEditorViewModelBase extends Base {
       return true;
     }
     return false;
-  }
+  };
 
   public setLocString(locString: LocalizableString) {
     this.removeCreatorEvents();
@@ -304,13 +308,6 @@ export class StringEditorViewModelBase extends Base {
     this.addCreatorEvents();
   }
   public checkConstraints(event: any) {
-    if (!this.compostionInProgress && this.maxLength > 0 && event.keyCode >= 32) {
-      var text: string = (event.target as any).innerText || "";
-
-      if (text.length >= this.maxLength) {
-        event.preventDefault();
-      }
-    }
     if (event.keyCode == 13 && !this.locString.allowLineBreaks) {
       event.preventDefault();
     }
@@ -330,14 +327,15 @@ export class StringEditorViewModelBase extends Base {
   }
 
   public onFocus(event: any): void {
+    const text = this.locString.hasHtml ? event.target.innerHTML : event.target.innerText;
     if (!this.focusedProgram) {
-      this.valueBeforeEdit = this.locString.hasHtml ? event.target.innerHTML : event.target.innerText;
+      this.valueBeforeEdit = text;
       this.focusedProgram = false;
     }
     if (this.maxLength > 0) {
-      this.characterCounter.updateRemainingCharacterCounter(this.valueBeforeEdit, this.maxLength);
+      this.characterCounter.updateRemainingCharacterCounter(text, this.maxLength);
     }
-    if(this.creator) {
+    if (this.creator) {
       this.creator.selectFromStringEditor = true;
     }
 
@@ -347,13 +345,12 @@ export class StringEditorViewModelBase extends Base {
 
     event.target.parentElement.click();
     event.target.spellcheck = true;
-    event.target.setAttribute("tabindex", -1);
     this.focused = true;
     this.justFocused = true;
   }
 
   private checkMarkdownToTextConversion(element, name): void {
-    if(!this.creator) return;
+    if (!this.creator) return;
     const options = {
       element: element,
       text: <any>null,
@@ -367,15 +364,26 @@ export class StringEditorViewModelBase extends Base {
   public onCompositionStart(event: any): void {
     this.compostionInProgress = true;
   }
-
+  public onBeforeInput(event: any): void {
+    const window = DomWindowHelper.getWindow();
+    if (!this.compostionInProgress && this.maxLength > 0) {
+      const currentValue = event.target.innerText;
+      const insertedData = event.data || "";
+      const selectionLength = window.getSelection().toString().length;
+      const newValueLength = currentValue.length + insertedData.length - selectionLength;
+      if (newValueLength > this.maxLength) {
+        event.preventDefault();
+      }
+    }
+  }
   public onInput(event: any): void {
     if (this.maxLength > 0) {
-      var text: string = (event.target as any).innerText || "";
+      var text: string = this.getClearedText(event.target);
       this.characterCounter.updateRemainingCharacterCounter(text, this.maxLength);
     }
     if (this.editAsText && !this.compostionInProgress) {
       const options = { value: event.target?.innerText, cancel: null };
-      if (this.connector) this.connector.onTextChanging.fire(this, options);
+      if (this.connector)this.connector.onTextChanging.fire(this, options);
       if (options.cancel) return;
       if (this.maxLength >= 0 && event.target.innerText.length > this.maxLength) {
         event.target.innerText = event.target.innerText.substring(0, this.maxLength);
@@ -388,13 +396,12 @@ export class StringEditorViewModelBase extends Base {
   }
 
   public onBlur(event: any): void {
-    event.target.removeAttribute("tabindex");
+    const window = DomWindowHelper.getWindow();
     if (this.blurredByEscape) {
       this.blurredByEscape = false;
       if (this.locString.hasHtml) {
         event.target.innerHTML = this.valueBeforeEdit;
-      }
-      else {
+      } else {
         event.target.innerText = this.valueBeforeEdit;
       }
       this.errorText = null;
@@ -410,8 +417,7 @@ export class StringEditorViewModelBase extends Base {
       !(!this.locString.text && clearedText == this.locString.calculatedText)) {
       if (!this.errorText) {
         this.setValueIntoLocStr(clearedText, event?.target);
-      }
-      else {
+      } else {
         this.creator?.notify(this.errorText, "error");
         this.focusedProgram = true;
         event.target.innerText = clearedText;
@@ -421,8 +427,7 @@ export class StringEditorViewModelBase extends Base {
     } else {
       if (this.locString.hasHtml) {
         event.target.innerHTML = this.locString.renderedHtml;
-      }
-      else {
+      } else {
         event.target.innerText = this.locString.renderedHtml;
       }
       this.locString.strChanged();
@@ -432,9 +437,13 @@ export class StringEditorViewModelBase extends Base {
   }
 
   private getClearedText(target: HTMLElement): string {
-    const html = target.innerHTML;
-    const text = target.innerText;
+    let html = target.innerHTML;
+    let text = target.innerText;
     let mdText = null;
+    if (this.creator && this.creator.trimValues && this.isInplaceForEditValues) {
+      html = html.trim();
+      text = text.trim();
+    }
     if (!this.editAsText && this.creator) {
       const options = {
         element: <Base><any>this.locString.owner,
@@ -464,22 +473,22 @@ export class StringEditorViewModelBase extends Base {
       newValue: clearedText,
       doValidation: false
     };
-    if (this.creator) this.creator.onValueChangingCallback(changingOptions);
+    if (this.creator)this.creator.onValueChangingCallback(changingOptions);
     return changingOptions.newValue;
   }
   private getErrorTextOnChanged(clearedText: string): string {
-    if(!this.creator) return "";
+    if (!this.creator) return "";
     const owner = this.locString.owner as any;
     let res = this.creator.onGetErrorTextOnValidationCallback(this.locString.name, owner, clearedText);
-    if(!!res || !!clearedText) return res;
+    if (!!res || !!clearedText) return res;
     const propJSON = owner.getPropertyByName && owner.getPropertyByName(this.locString.name);
     if (propJSON && propJSON.isRequired) return editorLocalization.getString("pe.propertyIsEmpty");
     return "";
   }
   private get isInplaceForEditValues(): boolean {
-    return !!this.creator && this.creator.inplaceEditForValues &&
+    return !!this.creator && this.creator.inplaceEditChoiceValues &&
       this.locString.owner instanceof ItemValue &&
-      this.creator.inplaceEditForValues &&
+      this.creator.inplaceEditChoiceValues &&
       ["noneText", "otherText", "selectAllText"].indexOf(this.locString.name) === -1;
   }
   private setValueIntoLocStr(clearedText: any, target: HTMLElement): void {
@@ -497,8 +506,7 @@ export class StringEditorViewModelBase extends Base {
         }
         itemValue.value = clearedText;
       }
-    }
-    else {
+    } else {
       const oldStoreDefaultText = this.locString.storeDefaultText;
       this.locString.storeDefaultText = false;
       this.locString.text = clearedText;
@@ -512,17 +520,22 @@ export class StringEditorViewModelBase extends Base {
 
   public onPaste(event: ClipboardEvent): void {
     if (this.editAsText) {
+      const window = DomWindowHelper.getWindow();
+      const document = DomDocumentHelper.getDocument();
       event.preventDefault();
       // get text representation of clipboard
       let text = event.clipboardData.getData("text/plain");
       if (!this.locString.allowLineBreaks && !this.connector?.allowLineBreaksOnEdit) text = clearNewLines(text);
       // insert text manually
-      const selection = window.getSelection();
+
+      const rootNode = (event.target as HTMLElement).getRootNode() as Document | ShadowRoot;
+      const isShadowDom = rootNode instanceof ShadowRoot;
+      const selection = isShadowDom ? (rootNode as any).getSelection() : window.getSelection();
       if (!selection.rangeCount) return;
       selection.deleteFromDocument();
       selection.getRangeAt(0).insertNode(document.createTextNode(text));
       selection.collapseToEnd();
-      event.target.dispatchEvent(new Event("input", { bubbles: true }));
+      this.getEditorElement().dispatchEvent(new Event("input", { bubbles: true }));
     }
   }
   public onKeyDown(event: KeyboardEvent): boolean {
@@ -546,18 +559,20 @@ export class StringEditorViewModelBase extends Base {
     return true;
   }
   public onKeyUp(event: KeyboardEvent): boolean {
-    if (event.keyCode === 9 && event.target === document.activeElement) {
-      select(event.target);
+    const rootNode = (event.target as HTMLElement).getRootNode() as Document | ShadowRoot;
+    if (event.keyCode === 9 && event.target === rootNode.activeElement) {
+      select(event.target as HTMLElement);
     }
     return true;
   }
   private justFocused = false;
   public onMouseUp(event: MouseEvent): boolean {
+    const window = DomWindowHelper.getWindow();
     if (this.justFocused) {
       this.justFocused = false;
       if (!window) return false;
       if (window.getSelection().focusNode && (window.getSelection().focusNode.parentElement !== event.target) || window.getSelection().toString().length == 0) {
-        select(event.target);
+        select(event.target as HTMLElement);
       }
       return false;
     }
@@ -579,22 +594,22 @@ export class StringEditorViewModelBase extends Base {
   public get placeholder(): string {
     if (this.placeholderValue !== undefined) return this.placeholderValue;
     const propPlaceholder = this.findProperty()?.placeholder;
-    if(!!propPlaceholder) {
+    if (!!propPlaceholder) {
       (<any>this.locString).placeholder = propPlaceholder;
     }
-    if(!(<any>this.locString).placeholder) {
+    if (!(<any>this.locString).placeholder) {
       this.placeholderValue = "";
       return "";
     }
     var re = /\{([^}]+)\}/g;
     this.placeholderValue = <any>new ComputedUpdater<string>(() => {
       let locPlaceholder: any = (<any>this.locString).placeholder;
-      if(typeof locPlaceholder === "function") {
+      if (typeof locPlaceholder === "function") {
         locPlaceholder = locPlaceholder();
       }
       let result = editorLocalization.getString(locPlaceholder);
       let match = re.exec(result);
-      while (match != null) {
+      while(match != null) {
         result = result.replace(re, propertyName => {
           const propertyValue = this.locString.owner && this.locString.owner[match[1]];
           return "" + propertyValue;
@@ -606,8 +621,11 @@ export class StringEditorViewModelBase extends Base {
     return this.placeholderValue;
   }
   public get contentEditable(): boolean {
-    if(!this.creator) return true;
+    if (!this.creator) return true;
     return this.creator.isCanModifyProperty(<any>this.locString.owner, this.locString.name);
+  }
+  public get tabIndex(): number {
+    return this.contentEditable ? 0 : null;
   }
   public get showCharacterCounter(): boolean {
     return this.maxLength !== -1;

@@ -1,19 +1,21 @@
 <template>
   <div class="svc-page-navigator" v-show="model.visible" ref="root">
-    <div
-      role="button"
-      class="svc-page-navigator__selector svc-page-navigator__button"
-      @click="model.togglePageSelector($event)"
-      v-key2click
-      :title="model.pageSelectorCaption"
-      :class="{ 'svc-page-navigator__button--pressed': model.isPopupOpened }"
-    >
-      <SvComponent
-        :is="'sv-svg-icon'"
-        class="svc-page-navigator__button-icon"
-        :iconName="model.icon"
-        :size="'auto'"
-      ></SvComponent>
+    <div>
+      <div
+        role="button"
+        class="svc-page-navigator__selector svc-page-navigator__button"
+        @click="model.togglePageSelector($event)"
+        v-key2click
+        :title="model.pageSelectorCaption"
+        :class="{ 'svc-page-navigator__button--pressed': model.isPopupOpened }"
+      >
+        <SvComponent
+          :is="'sv-svg-icon'"
+          class="svc-page-navigator__button-icon"
+          :iconName="model.icon"
+          :size="'auto'"
+        ></SvComponent>
+      </div>
       <SvComponent :is="'sv-popup'" :model="model.popupModel"></SvComponent>
     </div>
     <div>
@@ -48,15 +50,14 @@ const model = useCreatorModel(
 const root = ref<HTMLDivElement>();
 
 onMounted(() => {
-  if (props.pageEditMode !== "bypage") {
-    const el = root.value;
-    const modelValue = model.value;
+  const el = root.value;
+  const modelValue = model.value;
+  if(el) {
     modelValue.attachToUI(el);
   }
 });
 
 onBeforeUnmount(() => {
-  const el = root.value;
   const modelValue = model.value;
   modelValue.stopItemsContainerHeightObserver();
   modelValue.setScrollableContainer(undefined as any);

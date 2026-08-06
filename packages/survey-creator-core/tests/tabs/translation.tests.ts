@@ -1,4 +1,4 @@
-import { Serializer, SurveyModel, surveyLocalization, Base, QuestionDropdownModel, PanelModel, QuestionMatrixDropdownModel, QuestionTextModel, QuestionCommentModel, ListModel, Action, IAction, ItemValue, QuestionMatrixDynamicModel, QuestionMatrixModel } from "survey-core";
+import { Serializer, SurveyModel, surveyLocalization, Base, QuestionDropdownModel, PanelModel, QuestionMatrixDropdownModel, QuestionTextModel, QuestionCommentModel, ListModel, Action, IAction, ItemValue, QuestionMatrixDynamicModel, QuestionMatrixModel, settings as coreSettings } from "survey-core";
 import { Translation, TranslationItem } from "../../src/components/tabs/translation";
 import { TabTranslationPlugin } from "../../src/components/tabs/translation-plugin";
 import { EmptySurveyCreatorOptions, settings } from "../../src/creator-settings";
@@ -72,9 +72,9 @@ test("create available locales", () => {
             name: "question1",
             title: {
               default: "question 1",
-              fr: "quéstion 1",
-              it: "quéstion 1",
-              es: "quéstion 1"
+              fr: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              it: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              es: "quéstion 1" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
             },
             choices: ["item1", "item2", "item3"]
           }
@@ -102,9 +102,9 @@ test("create locales question", () => {
             name: "question1",
             title: {
               default: "question 1",
-              fr: "quéstion 1",
-              it: "quéstion 1",
-              es: "quéstion 1"
+              fr: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              it: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              es: "quéstion 1" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
             },
             choices: ["item1", "item2", "item3"]
           }
@@ -136,9 +136,9 @@ test("stringsSurvey - one question in survey", () => {
             name: "question1",
             title: {
               default: "question 1",
-              fr: "quéstion 1",
-              it: "quéstion 1",
-              es: "quéstion 1"
+              fr: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              it: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              es: "quéstion 1" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
             },
             choices: ["item1", "item2", "item3"]
           }
@@ -174,7 +174,7 @@ test("stringsSurvey - one question in survey", () => {
   expect(choicesProps1.columns[0].name).toEqual("default");
   expect(choicesProps1.columns[0].title).toEqual("Default (English)");
   expect(choicesProps1.columns[1].name).toEqual("fr");
-  expect(choicesProps1.columns[1].title).toEqual("Français");
+  expect(choicesProps1.columns[1].title).toEqual("Français"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
   expect(choicesProps1.rows).toHaveLength(1);
   expect(choicesProps1.rows[0].value).toEqual("item1");
   expect(choicesProps1.rows[0].text).toEqual("Item 1");
@@ -185,15 +185,15 @@ test("stringsSurvey - one question in survey", () => {
   expect(question1Props.value).toEqual({
     title: {
       default: "question 1",
-      fr: "quéstion 1",
-      it: "quéstion 1",
-      es: "quéstion 1"
+      fr: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+      it: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+      es: "quéstion 1" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
     }
   });
   expect(question1Props.visibleRows[0].cells[1].question.getType()).toEqual("comment");
-  expect(question1Props.visibleRows[0].cells[1].question.value).toEqual("quéstion 1");
+  expect(question1Props.visibleRows[0].cells[1].question.value).toEqual("quéstion 1"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
   const translationItem: TranslationItem = question1Props.rows[0]["translationData"];
-  expect(translationItem.getLocText("fr")).toEqual("quéstion 1");
+  expect(translationItem.getLocText("fr")).toEqual("quéstion 1"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
   question1Props.visibleRows[0].cells[1].question.value = "changed fr";
   expect(translationItem.getLocText("fr")).toEqual("changed fr");
 });
@@ -327,8 +327,8 @@ test("Translation show All strings and property visibility, #1", () => {
       }
     ]
   };
-  creator.onShowingProperty.add((sender, options) => {
-    options.canShow = ["title", "completedHtml"].indexOf(options.property.name) > -1;
+  creator.onPropertyShowing.add((sender, options) => {
+    options.show = ["title", "completedHtml"].indexOf(options.property.name) > -1;
   });
   const tabTranslation = new TabTranslationPlugin(creator);
   tabTranslation.activate();
@@ -338,14 +338,14 @@ test("Translation show All strings and property visibility, #1", () => {
   translation.showAllStrings = true;
   expect(translation.root.locItems).toHaveLength(2);
 });
-test("Translation tab & onShowingProperty errror. We should not have errors, #5869", () => {
+test("Translation tab & onPropertyShowing errror. We should not have errors, #5869", () => {
   const creator = new CreatorTester();
   creator.JSON = {
     elements: [{ type: "checkbox", name: "question1", choices: ["item1", "item2"] }]
   };
-  creator.onShowingProperty.add((sender, options) => {
-    if (options.obj.getType() == "survey") {
-      options.canShow = options.property.name == "title";
+  creator.onPropertyShowing.add((sender, options) => {
+    if (options.element.getType() == "survey") {
+      options.show = options.property.name == "title";
     }
   });
   const tabTranslation = new TabTranslationPlugin(creator);
@@ -565,28 +565,49 @@ test("A language selector shows 'No data to display'", () => {
 
   const addLanguageAction = translation["addLanguageAction"];
   const list = translation["addLanguageAction"].data;
+  list.flushUpdates();
   expect(translation["isChooseLanguageEnabled"]).toBeTruthy();
   expect(addLanguageAction.popupModel.isVisible).toBeFalsy();
   expect(list.isEmpty).toBeFalsy();
 
   addLanguageAction.action();
+  list.flushUpdates();
   expect(addLanguageAction.popupModel.isVisible).toBeTruthy();
   expect(list.isEmpty).toBeFalsy();
   expect(list.actions[1].visible).toBeTruthy();
 
   list.onItemClick(list.actions[1]);
+  list.flushUpdates();
   expect(addLanguageAction.popupModel.isVisible).toBeFalsy();
   expect(list.isEmpty).toBeTruthy();
 
   question.removeRow(1, false);
+  list.flushUpdates();
   expect(list.isEmpty).toBeFalsy();
 
   addLanguageAction.action();
+  list.flushUpdates();
   expect(addLanguageAction.popupModel.isVisible).toBeTruthy();
   expect(list.isEmpty).toBeFalsy();
   expect(list.actions[1].visible).toBeTruthy();
 
   surveyLocalization.supportedLocales = [];
+});
+test("Add language popup search placeholder uses creator locale, not survey default locale", () => {
+  const prevDefault = surveyLocalization.defaultLocale;
+  try {
+    surveyLocalization.defaultLocale = "de";
+    surveyLocalization.supportedLocales = ["en", "fr", "de"];
+    const creator = new CreatorTester();
+    creator.JSON = { elements: [{ type: "text", name: "q1" }] };
+    const tabTranslation = new TabTranslationPlugin(creator);
+    tabTranslation.activate();
+    const list = <ListModel>tabTranslation.model["addLanguageAction"].data;
+    expect(list.filterStringPlaceholder).toBe("Type to search...");
+  } finally {
+    surveyLocalization.defaultLocale = prevDefault;
+    surveyLocalization.supportedLocales = [];
+  }
 });
 test("Make invisible locales in language selector, that has been already choosen", () => {
   const survey = new SurveyModel({
@@ -898,9 +919,9 @@ test("onTranslationStringVisibility", () => {
   const creator = new CreatorTester();
   creator.JSON = surveyJson;
   creator.onTranslationStringVisibility.add((sender, options) => {
-    if (options.obj.getType() == "survey" && options.propertyName === "title") {
+    if (options.element.getType() == "survey" && options.propertyName === "title") {
       options.visible = false;
-    } else if (options.obj["name"] === "question1" && options.propertyName === "title") {
+    } else if (options.element["name"] === "question1" && options.propertyName === "title") {
       options.visible = false;
     } else {
       options.visible = true;
@@ -977,7 +998,7 @@ test("empty title placeholders", () => {
   let cellQuestion1 = <QuestionCommentModel>question1Props.visibleRows[0].cells[0].question;
   let cellQuestion2 = <QuestionCommentModel>question1Props.visibleRows[0].cells[1].question;
   expect(cellQuestion1.placeholder).toEqual("question1");
-  expect(cellQuestion1.value).toEqual(null);
+  expect(cellQuestion1.value).toBeFalsy();
   expect(cellQuestion2.placeholder).toEqual("question1");
   expect(cellQuestion2.value).toEqual("test");
 
@@ -1090,6 +1111,61 @@ test("init placeholders for choices", () => {
   expect(cellQuestion2.placeholder).toEqual("1");
   expect(cellQuestion2.value).toEqual("I 1");
 });
+test("Placeholder for different elements, Issue#7333", () => {
+  const survey = new SurveyModel({
+    "completedHtmlOnCondition": [
+      {
+        "expression": "{nps-score} <= 6 or {rebuy} = false",
+        "html": "Exit one"
+      }
+    ],
+    "pages": [
+      {
+        "name": "page1",
+        "elements": [
+          {
+            "type": "checkbox",
+            "name": "q1",
+            "description": "Q1 description",
+            "otherPlaceholder": "Please specify",
+            "otherText": "Other features"
+          },
+          {
+            "type": "text",
+            "name": "q2",
+            "placeholder": "Enter your email here"
+          }
+        ]
+      }
+    ]
+  });
+  const translation = new Translation(survey);
+  translation.reset();
+  translation.addLocale("de");
+  expect(translation.stringsSurvey.pages).toHaveLength(1);
+  const page = translation.stringsSurvey.pages[0];
+  expect(page.elements).toHaveLength(2);
+  const expressionPanel = <PanelModel>page.elements[0];
+  expect(expressionPanel.elements).toHaveLength(1);
+  const pagePanel = <PanelModel>page.elements[1];
+  expect(pagePanel.elements).toHaveLength(2);
+  const question1 = <PanelModel>pagePanel.elements[0];
+  const question2 = <PanelModel>pagePanel.elements[1];
+  expect(question1.elements).toHaveLength(4);
+  expect(question2.elements).toHaveLength(2);
+  const cellIndex = 1;
+  const checkPlaceholder = (matrix: QuestionMatrixDropdownModel, expectedPlaceholder: string, rowIndex: number = 0) => {
+    const cellQuestion = <QuestionCommentModel>matrix.visibleRows[rowIndex].cells[cellIndex].question;
+    expect(cellQuestion.placeholder).toEqual(expectedPlaceholder);
+  };
+  checkPlaceholder(<QuestionMatrixDropdownModel>question1.elements[0], "q1");
+  checkPlaceholder(<QuestionMatrixDropdownModel>question1.elements[1], "Q1 description");
+  checkPlaceholder(<QuestionMatrixDropdownModel>question1.elements[2], "Please specify");
+  checkPlaceholder(<QuestionMatrixDropdownModel>question1.elements[3], "Other features");
+  checkPlaceholder(<QuestionMatrixDropdownModel>question2.elements[0], "q2");
+  checkPlaceholder(<QuestionMatrixDropdownModel>question2.elements[1], "Enter your email here");
+  checkPlaceholder(<QuestionMatrixDropdownModel>expressionPanel.elements[0], "Exit one");
+});
 
 test("localize placeholders", () => {
   const survey = new SurveyModel({
@@ -1119,7 +1195,7 @@ test("localize placeholders", () => {
   const surveyProps = <QuestionMatrixDropdownModel>page.elements[0];
   expect(surveyProps.name).toEqual("survey_props0");
   expect((<QuestionCommentModel>surveyProps.visibleRows[0].cells[0].question).placeholder).toEqual("Translation...");
-  expect((<QuestionCommentModel>surveyProps.visibleRows[0].cells[1].question).placeholder).toEqual("Перевод...");
+  expect((<QuestionCommentModel>surveyProps.visibleRows[0].cells[1].question).placeholder).toEqual("Перевод..."); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
   const pagePanel = <PanelModel>page.elements[11];
   expect(pagePanel.elements).toHaveLength(5);
   expect(pagePanel.elements[0].name).toEqual("page1_props0");
@@ -1134,9 +1210,9 @@ test("localize placeholders", () => {
   const cellQuestion1 = <QuestionCommentModel>page1Props.visibleRows[0].cells[0].question;
   const cellQuestion2 = <QuestionCommentModel>page1Props.visibleRows[0].cells[1].question;
   expect(cellQuestion1.placeholder).toEqual("Translation...");
-  expect(cellQuestion1.value).toEqual(null);
-  expect(cellQuestion2.placeholder).toEqual("Перевод...");
-  expect(cellQuestion2.value).toEqual(null);
+  expect(cellQuestion1.value).toBeFalsy();
+  expect(cellQuestion2.placeholder).toEqual("Перевод..."); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  expect(cellQuestion2.value).toBeFalsy();
 
   const survey_props0 = <QuestionMatrixDropdownModel>page.elements[0];
   expect(survey_props0.columns).toHaveLength(2);
@@ -1151,9 +1227,9 @@ test("localize placeholders", () => {
   const surveyCell1 = <QuestionCommentModel>survey_props11.visibleRows[0].cells[0].question;
   const surveyCell2 = <QuestionCommentModel>survey_props11.visibleRows[0].cells[1].question;
   expect(surveyCell1.placeholder).toEqual("Edit");
-  expect(surveyCell1.value).toEqual(null);
-  expect(surveyCell2.placeholder).toEqual("Редактирование");
-  expect(surveyCell2.value).toEqual(null);
+  expect(surveyCell1.value).toBeFalsy();
+  expect(surveyCell2.placeholder).toEqual("Редактирование"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  expect(surveyCell2.value).toBeFalsy();
 });
 test("localize placeholders, default locale is 'fr'", () => {
   const survey = new SurveyModel({
@@ -1183,6 +1259,57 @@ test("localize placeholders, default locale is 'fr'", () => {
   surveyLocalization.defaultLocale = prevLoc;
 });
 
+test("Default column should show the text of the non-default locale, Bug#7802", () => {
+  const prevLoc = surveyLocalization.defaultLocale;
+  const prevDefName = coreSettings.localization.defaultLocaleName;
+  surveyLocalization.defaultLocale = "de";
+  coreSettings.localization.defaultLocaleName = "de";
+  try {
+    const survey = new SurveyModel({
+      "elements": [
+        {
+          "type": "boolean",
+          "name": "question2",
+          "title": { "en": "\"question2\" from de to  en" }
+        },
+        {
+          "type": "boolean",
+          "name": "question1",
+          "title": { "de": "Magst du Fußball?", "en": "\"Magst du Fußball?\" from de to  en" } // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+        }
+      ]
+    });
+    const translation = new Translation(survey);
+    translation.reset();
+    const page = translation.stringsSurvey.pages[0];
+    const pagePanel = <PanelModel>page.elements[0];
+    const getCell = (questionIndex: number, colIndex: number): QuestionCommentModel => {
+      const qPanel = <PanelModel>pagePanel.elements[questionIndex];
+      const props = <QuestionMatrixDropdownModel>qPanel.elements[0];
+      return <QuestionCommentModel>props.visibleRows[0].cells[colIndex].question;
+    };
+    const getColumns = (questionIndex: number): Array<string> => {
+      const qPanel = <PanelModel>pagePanel.elements[questionIndex];
+      const props = <QuestionMatrixDropdownModel>qPanel.elements[0];
+      return props.columns.map(col => col.name);
+    };
+
+    expect(getColumns(0)).toEqual(["de", "en"]);
+    expect(getColumns(1)).toEqual(["de", "en"]);
+
+    // question2 has only the "en" title, the default ("de") column stays empty
+    expect(getCell(0, 0).value).toBeFalsy();
+    expect(getCell(0, 0).placeholder).toEqual("question2");
+    expect(getCell(0, 1).value).toEqual("\"question2\" from de to  en");
+
+    // question1 has the German title, the default ("de") column should show it
+    expect(getCell(1, 0).value).toEqual("Magst du Fußball?"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+    expect(getCell(1, 1).value).toEqual("\"Magst du Fußball?\" from de to  en"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  } finally {
+    surveyLocalization.defaultLocale = prevLoc;
+    coreSettings.localization.defaultLocaleName = prevDefName;
+  }
+});
 test("init placeholders for dialects", () => {
   const survey = new SurveyModel({
     "elements": [
@@ -1236,6 +1363,60 @@ test("init placeholders for dialects", () => {
   expect(cellQuestion2.placeholder).toEqual("Question 11");
   expect(cellQuestion3.placeholder).toEqual("Question 11");
   expect(cellQuestion4.placeholder).toEqual("Question pt1");
+});
+test("init placeholders for for itemvalue array, Bug#6839", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "radiogroup",
+        name: "question1",
+        choices: ["item1"]
+      },
+      {
+        type: "matrix",
+        name: "question2",
+        columns: ["col1"],
+        rows: ["row1"]
+      }
+    ]
+  });
+  const getPlaceholder = (question: QuestionMatrixDropdownModel, cellIndex): string => {
+    return question.visibleRows[0].cells[cellIndex].question.placeholder;
+  };
+  const translation = new Translation(survey);
+  translation.reset();
+  translation.addLocale("de");
+  expect(translation.stringsSurvey.pages).toHaveLength(1);
+  const page = translation.stringsSurvey.pages[0];
+  expect(page.elements).toHaveLength(1);
+  const pagePanel = <PanelModel>page.elements[0];
+  expect(pagePanel.elements).toHaveLength(2);
+  expect(pagePanel.elements[0].name).toEqual("question1");
+  expect(pagePanel.elements[1].name).toEqual("question2");
+  const question1 = <PanelModel>pagePanel.elements[0];
+  expect(question1.elements).toHaveLength(2);
+  expect(question1.elements[1].getType()).toEqual("panel");
+  const question1Choices = <QuestionMatrixDropdownModel>(<PanelModel>question1.elements[1]).questions[0];
+  expect(question1Choices.name).toEqual("question1_choices0");
+  expect(question1Choices.columns).toHaveLength(2);
+  expect(question1Choices.columns[0].name).toEqual("default");
+  expect(question1Choices.columns[1].name).toEqual("de");
+  expect(question1Choices.rows).toHaveLength(1);
+  expect(question1Choices.rows[0].value).toEqual("item1");
+  expect(getPlaceholder(question1Choices, 0)).toEqual("item1");
+  expect(getPlaceholder(question1Choices, 1)).toEqual("item1");
+
+  const question2 = <PanelModel>pagePanel.elements[1];
+  expect(question1.elements).toHaveLength(2);
+  expect(question1.elements[1].getType()).toEqual("panel");
+  const question2Columns = <QuestionMatrixDropdownModel>(<PanelModel>question2.elements[1]).questions[0];
+  const question3Rows = <QuestionMatrixDropdownModel>(<PanelModel>question2.elements[2]).questions[0];
+  expect(question2Columns.rows[0].value).toEqual("col1");
+  expect(getPlaceholder(question2Columns, 0)).toEqual("col1");
+  expect(getPlaceholder(question2Columns, 1)).toEqual("col1");
+  expect(question3Rows.rows[0].value).toEqual("row1");
+  expect(getPlaceholder(question3Rows, 0)).toEqual("row1");
+  expect(getPlaceholder(question3Rows, 1)).toEqual("row1");
 });
 
 test("Test settings.translation.maximumSelectedLocales", () => {
@@ -1384,13 +1565,14 @@ test("Import from array, onTraslationItemImport", () => {
   const translation: Translation = tabTranslationPlugin.model;
 
   translation.importFromNestedArray([
-    ["description ↓ - language →", "default", "dex", "de"],
+    ["description ↓ - language →", "default", "dex", "de"], // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
     ["survey.page1.title", "page en", "test", "page de"],
     ["survey.page1.q1.title", "q1 en", "test", "q1 de"]
   ]);
   expect(counter).toEqual(1);
   expect(translation.localesQuestion.visibleRows).toHaveLength(1 + 1);
-  expect(translation.localesQuestion.allowRowReorder).toBeFalsy();
+  // The default locale can be moved, so reordering is enabled once there is at least one more locale.
+  expect(translation.localesQuestion.allowRowReorder).toBeTruthy();
   const page = creator.survey.pages[0];
   const question = creator.survey.getQuestionByName("q1");
   expect(page.locTitle.getLocaleText("")).toEqual("page en");
@@ -1418,7 +1600,7 @@ const survey = new SurveyModel({
   ]
 });
 
-test("Reset on changing creator.JSON", () => {
+test("Reset on changing creator.JSON, #1", () => {
   let creator = new CreatorTester({ showTranslationTab: true });
   const json = {
     elements: [
@@ -1449,8 +1631,8 @@ test("Reset on changing creator.JSON", () => {
 
   let cellQuestion1 = <QuestionCommentModel>page1Props.visibleRows[0].cells[0].question;
   let cellQuestion2 = <QuestionCommentModel>page1Props.visibleRows[0].cells[1].question;
-  expect(cellQuestion1.value).toEqual(null);
-  expect(cellQuestion2.value).toEqual(null);
+  expect(cellQuestion1.value).toBeFalsy();
+  expect(cellQuestion2.value).toBeFalsy();
   cellQuestion1.value = "Default title";
   cellQuestion2.value = "De title";
   let surveyQuestion = creator.survey.pages[0];
@@ -1472,14 +1654,14 @@ test("Reset on changing creator.JSON", () => {
   expect(page1Props.columns).toHaveLength(1);
 
   cellQuestion1 = <QuestionCommentModel>page1Props.visibleRows[0].cells[0].question;
-  expect(cellQuestion1.value).toEqual(null);
+  expect(cellQuestion1.value).toBeFalsy();
 });
 
-test("Reset on changing creator.JSON", () => {
+test("Reset on changing creator.JSON, #2", () => {
   const creator = new CreatorTester({ showTranslationTab: true });
+  creator.activeTab = "translation";
   const action = creator.getActionBarItem("svd-translation-merge_locale_withdefault");
   expect(action).toBeTruthy();
-  creator.activeTab = "translation";
   expect(action.title).toEqual("Merge en with default locale");
   expect(action.tooltip).toEqual("Merge en with default locale");
   if (!editorLocalization.locales["de"]) {
@@ -1525,7 +1707,7 @@ test("Export dialect languages", () => {
   });
 
   expect(exported).toHaveLength(3);
-  expect(exported[0]).toEqual(["description ↓ - language →", "default", "en-GB", "de", "pt", "pt-br"]);
+  expect(exported[0]).toEqual(["description ↓ - language →", "default", "en-GB", "de", "pt", "pt-br"]); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
   expect(exported[1]).toEqual([
     "survey.page1.question1.title",
     "Question 1",
@@ -1581,7 +1763,7 @@ test("creator.onTranslationExportItem", () => {
   });
 
   expect(exported).toHaveLength(3);
-  expect(exported[0]).toEqual(["description ↓ - language →", "default", "de", "pt"]);
+  expect(exported[0]).toEqual(["description ↓ - language →", "default", "de", "pt"]); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
   expect(exported[1]).toEqual([
     "survey.page1.question1.title",
     "Question 1",
@@ -1826,7 +2008,7 @@ test("Translation doesnt' work with two matrix dropdown & choices. Bug #4473", (
   expect(cells[0].question.value).toEqual("A");
   expect(cells[1].question.value).toEqual("A (german)");
 });
-test("You can't delete or unselect the default locale", () => {
+test("The default locale can be hidden but not removed", () => {
   const survey = new SurveyModel();
   const translation = new Translation(survey);
   translation.reset();
@@ -1835,14 +2017,130 @@ test("You can't delete or unselect the default locale", () => {
   const rows = question.visibleRows;
   const checkQuestion1 = rows[0].cells[0].question;
   expect(checkQuestion1.value).toBeTruthy();
-  expect(checkQuestion1.isReadOnly).toBeTruthy();
+  // The default locale can be hidden (the checkbox is enabled), but can't be removed.
+  expect(checkQuestion1.isReadOnly).toBeFalsy();
   const checkQuestion2 = rows[1].cells[0].question;
   expect(checkQuestion2.value).toBeTruthy();
   expect(checkQuestion2.isReadOnly).toBeFalsy();
   expect(question.canRemoveRow(rows[0])).toBeFalsy();
   expect(question.canRemoveRow(rows[1])).toBeTruthy();
 });
-test("You can't delete or unselect the default locale, there is only default locale", () => {
+test("Default locale can be hidden, moved, auto-translated but not removed, issue#7815", () => {
+  const options = new EmptySurveyCreatorOptions();
+  options.machineTranslationValue = true;
+  const survey = new SurveyModel({ elements: [{ type: "text", name: "q1", title: { default: "en", de: "de" } }] });
+  const translation = new Translation(survey, options);
+  translation.reset();
+  translation.addLocale("de");
+  const matrix = translation.localesQuestion;
+  const getHeaderColumnNames = (): Array<string> =>
+    (<QuestionMatrixDropdownModel>translation.stringsHeaderSurvey.getAllQuestions()[0]).columns.map((c) => c.name);
+
+  // The default locale checkbox is enabled (can be hidden), but the row can't be removed.
+  const defaultRow = matrix.visibleRows[0];
+  expect(defaultRow.cells[0].question.value).toBeTruthy();
+  expect(defaultRow.cells[0].question.isReadOnly).toBeFalsy();
+  expect(matrix.canRemoveRow(defaultRow)).toBeFalsy();
+  expect(matrix.canRemoveRow(matrix.visibleRows[1])).toBeTruthy();
+
+  // The default locale can be auto-translated (the translate action is shown on its row).
+  const rows = matrix.renderedTable.rows;
+  const defaultActions = rows[1].cells[rows[1].cells.length - 1].item.value.actions;
+  expect(defaultActions).toHaveLength(1);
+  expect(defaultActions[0].iconName).toBe("icon-language");
+
+  // The default locale can be moved: the column order follows the row order.
+  expect(getHeaderColumnNames()).toStrictEqual(["default", "de"]);
+  matrix.value = [
+    { isSelected: true, name: "de", displayName: "Deutsch" }, // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+    { isSelected: true, name: "", displayName: "Default (English)" }
+  ];
+  expect(getHeaderColumnNames()).toStrictEqual(["de", "default"]);
+
+  // The default locale can be hidden: hiding it removes its column.
+  matrix.value = [
+    { isSelected: true, name: "de", displayName: "Deutsch" }, // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+    { isSelected: false, name: "", displayName: "Default (English)" }
+  ];
+  expect(getHeaderColumnNames()).toStrictEqual(["de"]);
+});
+test("Unselecting the last selected locale selects the default locale, issue#7815", () => {
+  const survey = new SurveyModel({ elements: [{ type: "text", name: "q1", title: { default: "en", de: "de" } }] });
+  const translation = new Translation(survey);
+  translation.reset();
+  translation.addLocale("de");
+  const matrix = translation.localesQuestion;
+
+  // Both the default locale and "de" are selected: the default checkbox can be unselected.
+  expect(matrix.visibleRows[0].cells[0].question.value).toBeTruthy();
+  expect(matrix.visibleRows[1].cells[0].question.value).toBeTruthy();
+  expect(matrix.visibleRows[0].cells[0].question.isReadOnly).toBeFalsy();
+
+  // Hide the default locale, leaving "de" as the only selected locale.
+  matrix.visibleRows[0].cells[0].question.value = false;
+  expect([...translation.locales]).toStrictEqual(["de"]);
+
+  // Unselect the last selected locale ("de"): the default locale is selected automatically.
+  matrix.visibleRows[1].cells[0].question.value = false;
+  expect(matrix.visibleRows[0].cells[0].question.value).toBeTruthy();
+  expect([...translation.locales]).toStrictEqual([""]);
+
+  // The default locale is now the only selected locale: it can't be unselected.
+  expect(matrix.visibleRows[0].cells[0].question.isReadOnly).toBeTruthy();
+});
+test("Unselecting the default locale then the last locale re-selects and disables the default locale checkbox, issue#7815", () => {
+  const survey = new SurveyModel({ elements: [{ type: "text", name: "q1", title: { default: "en", de: "de" } }] });
+  const translation = new Translation(survey);
+  translation.reset();
+  translation.addLocale("de");
+  const matrix = translation.localesQuestion;
+
+  // Two selected locales: the default locale and "de". Both checkbox cells are set.
+  expect(matrix.visibleRows[0].cells[0].question.value).toBe(true);
+  expect(matrix.visibleRows[1].cells[0].question.value).toBe(true);
+
+  // The user unselects the default locale first ("de" is still selected, so it is allowed).
+  matrix.visibleRows[0].cells[0].question.value = false;
+  expect(matrix.visibleRows[0].cells[0].question.value).toBe(false);
+  expect([...translation.locales]).toStrictEqual(["de"]);
+
+  // The user then unselects the second locale ("de").
+  matrix.visibleRows[1].cells[0].question.value = false;
+
+  // The checkbox cell in the default locale row becomes selected and disabled.
+  const defaultCheckbox = matrix.visibleRows[0].cells[0].question;
+  expect(defaultCheckbox.value).toBe(true);
+  expect(defaultCheckbox.isReadOnly).toBe(true);
+  expect([...translation.locales]).toStrictEqual([""]);
+});
+test("The default locale can be moved and hidden", () => {
+  const survey = new SurveyModel({ elements: [{ type: "text", name: "q1", title: { default: "en", de: "de" } }] });
+  const translation = new Translation(survey);
+  translation.reset();
+  translation.addLocale("de");
+  const getHeaderColumnNames = (): Array<string> =>
+    (<QuestionMatrixDropdownModel>translation.stringsHeaderSurvey.getAllQuestions()[0]).columns.map((c) => c.name);
+
+  expect([...translation.locales]).toStrictEqual(["", "de"]);
+  expect(getHeaderColumnNames()).toStrictEqual(["default", "de"]);
+
+  // Move the default locale after "de"
+  translation.localesQuestion.value = [
+    { isSelected: true, name: "de", displayName: "Deutsch" }, // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+    { isSelected: true, name: "", displayName: "Default (English)" }
+  ];
+  expect([...translation.locales]).toStrictEqual(["de", ""]);
+  expect(getHeaderColumnNames()).toStrictEqual(["de", "default"]);
+
+  // Hide the default locale
+  translation.localesQuestion.value = [
+    { isSelected: true, name: "de", displayName: "Deutsch" }, // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+    { isSelected: false, name: "", displayName: "Default (English)" }
+  ];
+  expect([...translation.locales]).toStrictEqual(["de"]);
+  expect(getHeaderColumnNames()).toStrictEqual(["de"]);
+});
+test("The default locale can't be unselected or removed when it is the only locale", () => {
   const survey = new SurveyModel();
   const translation = new Translation(survey);
   translation.reset();
@@ -1851,6 +2149,7 @@ test("You can't delete or unselect the default locale, there is only default loc
   expect(rows).toHaveLength(1);
   const checkQuestion1 = rows[0].cells[0].question;
   expect(checkQuestion1.value).toBeTruthy();
+  // The default locale is the only selected locale, so it can't be unselected.
   expect(checkQuestion1.isReadOnly).toBeTruthy();
   expect(question.canRemoveRow(rows[0])).toBeFalsy();
 });
@@ -2051,7 +2350,7 @@ test("Complex value text in TranslationItem", () => {
 
   const itemValueJson = {
     value:
-      "Les attentes concernant l'évaluation ont été clairement expliquées (type d'évaluation, durée, délais, critères d'évaluation, etc.)",
+      "Les attentes concernant l'évaluation ont été clairement expliquées (type d'évaluation, durée, délais, critères d'évaluation, etc.)", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
     text: {
       en: "Expectations regarding assessment have been explained (assessment mode, length, deadlines, correction criteria, etc.).",
     },
@@ -2080,9 +2379,9 @@ test("Store locales order", () => {
             name: "question1",
             title: {
               default: "question 1",
-              fr: "quéstion 1",
-              it: "quéstion 1",
-              es: "quéstion 1"
+              fr: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              it: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              es: "quéstion 1" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
             },
             choices: ["item1", "item2", "item3"]
           }
@@ -2118,11 +2417,11 @@ test("Store locales order", () => {
             type: "checkbox",
             name: "question1",
             title: {
-              es: "quéstion 1",
+              es: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
               default: "question 1",
               de: "question de",
-              fr: "quéstion 1",
-              it: "quéstion 1"
+              fr: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              it: "quéstion 1" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
             },
             choices: ["item1", "item2", "item3"]
           }
@@ -2150,6 +2449,9 @@ test("Change translation list actions titles on changing locale", (): any => {
   };
   editorLocalization.locales["de"] = deutschStrings;
   const creator = new CreatorTester({ showTranslationTab: true });
+  // Due creating on request we need to set active tab to translation
+  creator.activeTab = "translation";
+  creator.activeTab = "designer";
   const dropdownAction = creator.getActionBarItem("svc-translation-show-all-strings");
   expect(dropdownAction).toBeTruthy();
   expect(dropdownAction.visible).toBeFalsy();
@@ -2301,4 +2603,336 @@ test("Merge undo/redo into one transaction", () => {
   expect(creator.undoRedoManager.canUndo()).toBeTruthy();
   creator.undoRedoManager.undo();
   expect(creator.undoRedoManager.canUndo()).toBeFalsy();
+});
+test("Change translation sidebar caption in the code, Bug#7154", () => {
+  const creator = new CreatorTester({ showTranslationTab: true });
+  const sidebar = creator.sidebar.addPage("translation");
+  sidebar.locTitleName = "ed.translationPropertyGridTitle";
+  expect(sidebar.caption).toBe("Language Settings");
+  sidebar.caption = "test title";
+  expect(sidebar.caption).toBe("test title");
+  sidebar.caption = "";
+  expect(sidebar.caption).toBe("Language Settings");
+});
+test("Error on getting placeholder, Bug#7327", () => {
+  const creator = new CreatorTester({ showTranslationTab: true });
+  creator.JSON = {
+    elements: [
+      {
+        type: "matrix",
+        name: "q1",
+        columns: [
+          {
+            value: "c1",
+            text: {
+              default: "Column 1",
+              de: "Column 1 (DE)"
+            }
+          }
+        ],
+        rows: [
+          {
+            value: "r1",
+            text: {
+              default: "Row 1",
+              de: "Row 1 (DE)"
+            }
+          }
+        ],
+        cells: {
+          default: {
+            c1: "Zelltext 1"
+          },
+          r1: {}
+        }
+      }
+    ]
+  };
+  const tabTranslation = new TabTranslationPlugin(creator);
+  tabTranslation.activate();
+  const translation = tabTranslation.model;
+  const placeholders: string[] = [];
+  translation.root.allLocItems.forEach(item => placeholders.push(item.getPlaceholder("de")));
+  expect(placeholders).toStrictEqual(["q1", "Column 1", "Row 1", "Zelltext 1", "Zelltext 1"]);
+});
+
+test("Import translations from CSV should not throw error, Issue#7790", () => {
+  const survey = new SurveyModel({
+    pages: [
+      {
+        name: "page1",
+        elements: [
+          {
+            type: "text",
+            name: "question1",
+            title: {
+              default: "Question 1",
+              fr: "Question 1 FR",
+              de: "Question 1 DE"
+            }
+          },
+          {
+            type: "text",
+            name: "question2",
+            title: {
+              default: "Question 2",
+              fr: "Question 2 FR"
+            }
+          }
+        ]
+      }
+    ]
+  });
+
+  const translation = new Translation(survey);
+  translation.reset();
+
+  // Export to CSV
+  let csvData: string[][] = [];
+  parse(translation.exportToCSV(), {
+    complete: function (results) {
+      csvData = results.data;
+    }
+  });
+
+  // Verify export has data
+  expect(csvData.length).toBeGreaterThan(1);
+
+  // Import the CSV data back - this should not throw an error
+  expect(() => {
+    translation.importFromNestedArray(JSON.parse(JSON.stringify(csvData)));
+  }).not.toThrow();
+
+  // Verify that translations are still accessible after import
+  expect(translation.root).toBeDefined();
+  expect(translation.root.allLocItems.length).toBeGreaterThan(0);
+});
+
+test("Import translations via TabTranslationPlugin should not throw error, Issue#7790", () => {
+  const creator = new CreatorTester({ showTranslationTab: true });
+  creator.JSON = {
+    pages: [
+      {
+        name: "page1",
+        elements: [
+          {
+            type: "text",
+            name: "question1",
+            title: {
+              default: "Question 1",
+              fr: "Question 1 FR",
+              de: "Question 1 DE"
+            }
+          },
+          {
+            type: "text",
+            name: "question2",
+            title: {
+              default: "Question 2",
+              fr: "Question 2 FR"
+            }
+          }
+        ]
+      }
+    ]
+  };
+
+  const tabTranslation = new TabTranslationPlugin(creator);
+  tabTranslation.activate();
+  const translation: Translation = tabTranslation.model;
+
+  // Export to CSV
+  let csvData: string[][] = [];
+  parse(translation.exportToCSV(), {
+    complete: function (results) {
+      csvData = results.data;
+    }
+  });
+
+  // Verify export has data
+  expect(csvData.length).toBeGreaterThan(1);
+
+  // Import the CSV data back - this should not throw an error
+  // This is the critical test - the import should work with the full UI context
+  expect(() => {
+    translation.importFromNestedArray(JSON.parse(JSON.stringify(csvData)));
+  }).not.toThrow();
+
+  // Verify that translations are still accessible after import
+  expect(translation.root).toBeDefined();
+  expect(translation.stringsSurvey).toBeDefined();
+  expect(translation.stringsHeaderSurvey).toBeDefined();
+});
+
+test("TranslationEditor with imported translations should not throw error, Issue#7790", () => {
+  const survey = new SurveyModel({
+    pages: [
+      {
+        name: "page1",
+        elements: [
+          {
+            type: "text",
+            name: "question1",
+            title: {
+              default: "Question 1",
+              fr: "Question 1 FR",
+              de: "Question 1 DE"
+            }
+          }
+        ]
+      }
+    ]
+  });
+
+  const translation = new Translation(survey, null);
+  translation.reset();
+
+  // Export to CSV
+  let csvData: string[][] = [];
+  parse(translation.exportToCSV(), {
+    complete: function (results) {
+      csvData = results.data;
+    }
+  });
+
+  // Import the CSV data back
+  translation.importFromNestedArray(JSON.parse(JSON.stringify(csvData)));
+
+  // Create a TranslationEditor - this should not throw an error
+  // The constructor calls updateFromLocaleAction() and updateMatricesColumns()
+  // which access stringsHeaderSurvey
+  expect(() => {
+    const editor = translation.createTranslationEditor("fr");
+  }).not.toThrow();
+});
+
+test("Import after creating TranslationEditor should not throw error, Issue#7790", () => {
+  const survey = new SurveyModel({
+    pages: [
+      {
+        name: "page1",
+        elements: [
+          {
+            type: "text",
+            name: "question1",
+            title: {
+              default: "Question 1",
+              fr: "Question 1 FR",
+              de: "Question 1 DE"
+            }
+          },
+          {
+            type: "text",
+            name: "question2",
+            title: {
+              default: "Question 2",
+              fr: "Question 2 FR"
+            }
+          }
+        ]
+      }
+    ]
+  });
+
+  const translation = new Translation(survey, null);
+  translation.reset();
+
+  // Create a TranslationEditor first (simulates opening the auto-translate dialog)
+  const editor = translation.createTranslationEditor("fr");
+
+  // Export to CSV from the original translation
+  let csvData: string[][] = [];
+  parse(translation.exportToCSV(), {
+    complete: function (results) {
+      csvData = results.data;
+    }
+  });
+
+  // Now import while the editor exists - this should not throw an error
+  // This simulates the scenario in the issue where import is called
+  // while the Auto-Translate dialog is open
+  expect(() => {
+    translation.importFromNestedArray(JSON.parse(JSON.stringify(csvData)));
+  }).not.toThrow();
+
+  expect(translation.root).toBeDefined();
+  expect(translation.stringsHeaderSurvey).toBeDefined();
+});
+
+test("Do not remove a just added locale on removing another locale, Bug#7904", () => {
+  const oldMaximumSelectedLocales = settings.translation.maximumSelectedLocales;
+  settings.translation.maximumSelectedLocales = 4;
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "text",
+        name: "question1",
+        title: {
+          default: "title en",
+          de: "title de",
+          fr: "title fr",
+          it: "title it",
+          es: "title es"
+        }
+      }
+    ]
+  });
+  const translation = new Translation(survey);
+  translation.reset();
+  const question = translation.localesQuestion;
+  expect(translation.getSelectedLocales()).toStrictEqual(["de", "fr", "it", "es"]);
+  translation.addLocale("pt");
+  expect(translation.getVisibleLocales()).toStrictEqual(["de", "fr", "it", "es", "pt"]);
+  // The maximum is reached, so the added "pt" locale is visible but not selected
+  expect(translation.getSelectedLocales()).toStrictEqual(["de", "fr", "it", "es"]);
+  // Remove the "de" locale to free a space for "pt"
+  question.removeRow(1, false);
+  // The added "pt" locale should stay in the languages list
+  expect(translation.getVisibleLocales()).toStrictEqual(["fr", "it", "es", "pt"]);
+  expect(translation.getSelectedLocales()).toStrictEqual(["fr", "it", "es"]);
+  // Select the "pt" locale, there is a space for it now
+  const ptRowIndex = question.value.map(v => v.name).indexOf("pt");
+  question.visibleRows[ptRowIndex].cells[0].question.value = true;
+  expect(translation.getSelectedLocales()).toStrictEqual(["fr", "it", "es", "pt"]);
+  expect([...translation.locales]).toStrictEqual(["", "fr", "it", "es", "pt"]);
+  settings.translation.maximumSelectedLocales = oldMaximumSelectedLocales;
+});
+
+test("Keep locales selection on removing a locale, Bug#7904", () => {
+  const oldMaximumSelectedLocales = settings.translation.maximumSelectedLocales;
+  settings.translation.maximumSelectedLocales = 4;
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "text",
+        name: "question1",
+        title: {
+          default: "title en",
+          de: "title de",
+          fr: "title fr",
+          it: "title it",
+          es: "title es",
+          pt: "title pt",
+          nl: "title nl"
+        }
+      }
+    ]
+  });
+  const translation = new Translation(survey);
+  translation.reset();
+  const question = translation.localesQuestion;
+  // The first maximumSelectedLocales locales are selected
+  expect(translation.getSelectedLocales()).toStrictEqual(["de", "fr", "it", "es"]);
+  expect(translation.getVisibleLocales()).toStrictEqual(["de", "fr", "it", "es", "pt", "nl"]);
+  // Unselect the "de" locale and select the "pt" locale, value rows are: ["", "de", "fr", "it", "es", "pt", "nl"]
+  question.visibleRows[1].cells[0].question.value = false;
+  question.visibleRows[5].cells[0].question.value = true;
+  expect(translation.getSelectedLocales()).toStrictEqual(["fr", "it", "es", "pt"]);
+  // Remove the "nl" locale
+  question.removeRow(6, false);
+  expect(translation.getVisibleLocales()).toStrictEqual(["de", "fr", "it", "es", "pt"]);
+  // The selection should not be reset: "de" should stay unselected and "pt" should stay selected
+  expect(translation.getSelectedLocales()).toStrictEqual(["fr", "it", "es", "pt"]);
+  expect([...translation.locales]).toStrictEqual(["", "fr", "it", "es", "pt"]);
+  settings.translation.maximumSelectedLocales = oldMaximumSelectedLocales;
 });

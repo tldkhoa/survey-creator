@@ -1,0 +1,316 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, test as baseTest } from "@playwright/test";
+
+export const url = "http://127.0.0.1:8080/test-pages/default";
+export const urlByPage = "http://127.0.0.1:8080/test-pages/by-page";
+export const urlPreviewThemeSwitcher = "http://127.0.0.1:8080/test-pages/preview-theme-switcher";
+export const urlThemeForPreview = "http://127.0.0.1:8080/test-pages/theme-for-preview-option";
+export const urlDropdownCollapseView = "http://127.0.0.1:8080/test-pages/dropdown-collapse-view";
+export const urlLocalized_de = "http://127.0.0.1:8080/test-pages/localized_ui";
+export const urlNoLicense = "http://127.0.0.1:8080/test-pages/no-license";
+export const urlWidget = "http://127.0.0.1:8080/test-pages/widget";
+export const urlThemeTab = "http://127.0.0.1:8080/test-pages/theme-tab";
+export const urlCreatorThemes = "http://127.0.0.1:8080/test-pages/creator-themes";
+
+export async function compareScreenshot(
+  page: Page,
+  elementSelector: string | Locator | undefined,
+  screenshotName: string,
+  options: {
+      animations?: "disabled" | "allow",
+      caret?: "hide" | "initial",
+      mask?: Array<Locator>,
+      maskColor?: string,
+      maxDiffPixelRatio?: number,
+      maxDiffPixels?: number,
+      omitBackground?: boolean,
+      scale?: "css" | "device",
+      stylePath?: string | Array<string>,
+      threshold?: number,
+      timeout?: number,
+  } = {}) {
+  let currentElement = elementSelector;
+  if (!!currentElement && typeof currentElement == "string") {
+    currentElement = page.locator(currentElement);
+  }
+
+  const pwOptions: {timeout: number, maxDiffPixels?: number} = {
+    timeout: 10000,
+    maskColor: "#000000",
+    ...options
+  };
+
+  // Web fonts (Open Sans, several weights) load lazily over the network; a screenshot taken
+  // before they finish captures fallback-font rendering, which shifts text metrics and fails
+  // the comparison. `document.fonts.status === "loaded"` is NOT enough: it reports "loaded"
+  // whenever no load is *currently in progress*, so it returns true in the gap before a
+  // lazily-used weight (e.g. 700) has even started loading - the screenshot then races the
+  // font fetch (flaky on cold-cache/slow-network CI). Instead, explicitly kick off every
+  // declared @font-face, await them all, then wait for the set to settle.
+  await page.evaluate(async () => {
+    const fonts: any = (document as any).fonts;
+    const pending: Array<Promise<unknown>> = [];
+    fonts.forEach((face: any) => pending.push(face.load().catch(() => undefined)));
+    await Promise.all(pending);
+    await fonts.ready;
+  });
+
+  if (!!currentElement) {
+    const element = (<Locator>currentElement).filter({ visible: true });
+    await expect.soft(element.nth(0)).toBeVisible();
+    await expect.soft(element.nth(0)).toHaveScreenshot(screenshotName, pwOptions);
+  } else {
+    await expect.soft(page).toHaveScreenshot(screenshotName, pwOptions);
+  }
+}
+
+export const test = baseTest.extend<{page: void, skipJSErrors: boolean}>({
+  skipJSErrors: [false, { option: false }],
+  page: async ({ page, skipJSErrors }, use) => {
+    const errors: Array<Error> = [];
+    page.addListener("pageerror", (error) => {
+      errors.push(error);
+      // eslint-disable-next-line no-console
+      console.log(`Uncaught exception: "${error}"`);
+    });
+    await use(page);
+    if (!skipJSErrors) {
+      expect(errors).toHaveLength(0);
+    }
+  }
+});
+
+export const setJSON = async (page: Page, json: object) => {
+  await page.waitForFunction(() => !!window["creator"]);
+  await page.evaluate((json) => {
+    window["creator"].text = JSON.stringify(json);
+  }, json);
+};
+
+export const setSurveyProp = async (page: Page, propName: string, value: unknown) => {
+  await page.waitForFunction(() => !!window["creator"]);
+  await page.evaluate(({ propName, value }) => {
+    window["creator"].survey[propName] = value;
+  }, { propName, value });
+};
+
+export const getJSON = async (page: Page) => {
+  await page.waitForFunction(() => !!window["creator"]);
+  return await page.evaluate(() => {
+    return JSON.parse(window["creator"].text);
+  });
+};
+
+interface IDragToElementOptions {
+  elementPosition?: {x?: number, y?: number};
+  targetPosition?: {x?: number, y?: number};
+  steps?: number;
+}
+
+export async function doDrag({ page, element, target, options }: { page: Page, element: Locator, target: Locator, options?: IDragToElementOptions }):Promise<void> {
+  if (options?.elementPosition) {
+    await element.hover({ force: true, position: { x: (options.elementPosition?.x || 0), y: (options.elementPosition?.y || 0) } });
+  } else {
+    await element.hover({ force: true });
+  }
+  await page.mouse.down();
+  await target.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await <any>target.boundingBox();
+
+  if (options?.targetPosition) {
+    await page.mouse.move(x + (options?.targetPosition?.x || 0), y + (options?.targetPosition?.y || 0), { steps: options?.steps || 20 });
+  } else {
+    await page.mouse.move(x + width / 2, y + height / 2, { steps: options?.steps || 20 });
+  }
+}
+
+export async function doDragDrop({ page, element, target, options }: { page: Page, element: Locator, target: Locator, options?: IDragToElementOptions }):Promise<void> {
+  await doDrag({ page, element, target, options: options || {} });
+  await page.mouse.up();
+}
+
+export async function showCreatorSettings(page) {
+  await page.locator(".svc-sidebar-tabs__bottom-container .svc-menu-action__button").click();
+}
+
+export const creatorTabDesignerName = "Designer";
+export const creatorTabPreviewName = "Preview";
+export const creatorTabLogicName = "Logic";
+export const creatorTabJsonEditorName = "JSON Editor";
+export const creatorTabTranslationName = "Translation";
+export const creatorTabThemeName = "Themes";
+export const generalGroupName = "General";
+export const logicGroupName = "Conditions";
+export const inputMaskSettingsGroupName = "Input Mask Settings";
+
+export function getTabbedMenuItemByText(page: Page, text: "Designer" | "Preview" | "Logic" | "Translation" | "JSON Editor" | "Embed Survey" | "Miner Logik" | "Themes"): Locator {
+  return page.locator(".svc-tabbed-menu-item-container .svc-tabbed-menu-item__text").getByText(text).or(page.locator(".svc-tabbed-menu-item-container").filter({ has: page.locator("title").getByText(text) })).filter({ visible: true });
+}
+
+/** Replaces `window.creator` via the React test page `updateCreatorModel` helper (see `test-pages/default.html`). */
+export const recreateCreatorWithOptions = async (page: Page, creatorOptions: Record<string, unknown>, json: object) => {
+  await expect(getTabbedMenuItemByText(page, creatorTabDesignerName)).toBeVisible();
+  await page.evaluate(
+    ({ creatorOptions, json }) => {
+      const defaults = {
+        expandCollapseButtonVisibility: "never",
+        showLogicTab: true,
+        showTranslationTab: true
+      };
+      (window as any).updateCreatorModel({ ...defaults, ...creatorOptions }, json);
+    },
+    { creatorOptions, json }
+  );
+};
+
+export function getBarItemByTitle(page: Page, text: string): Locator {
+  return page.locator(".sv-action-bar-item[title=\"" + text + "\"]");
+}
+
+export function getQuestionBarItemByTitle(page: Page, text: string): Locator {
+  return page.locator(".svc-survey-element-toolbar__item[title=\"" + text + "\"]");
+}
+
+export function getListItemByText(page: Page, text: string): Locator {
+  return page.locator(".sv-popup__content .svc-list .svc-list__item").getByText(text, { exact: true }).filter({ visible: true });
+}
+
+export function getMenuItemByText(page: Page, text: string): Locator {
+  return page.getByRole("menuitemradio", { name: text, exact: true });
+}
+
+export function getPropertyGridCategory(page: Page, categoryName: string): Locator {
+  return page.locator(".spg-panel__title span").getByText(categoryName, { exact: true }).filter({ visible: true });
+}
+
+export const explicitErrorHandler = async (page: Page) => {
+  await page.evaluate(() => {
+    window.addEventListener("error", e => {
+      if (e.message === "ResizeObserver loop completed with undelivered notifications." ||
+        e.message === "ResizeObserver loop limit exceeded") {
+        e.stopImmediatePropagation();
+      }
+    });
+  });
+};
+
+export async function patchDragDropToDisableDrop(page: Page) {
+  await page.evaluate(() => {
+    const c = (window as any).creator;
+    if (!c) return;
+
+    if (c.dragDropSurveyElements) {
+      c.dragDropSurveyElements.drop = () => { };
+      if (c.dragDropSurveyElements.domAdapter) {
+        c.dragDropSurveyElements.domAdapter.drop = () => { };
+      }
+    }
+
+    if (c.dragDropChoices) {
+      c.dragDropChoices.drop = () => { };
+      if (c.dragDropChoices.domAdapter) {
+        c.dragDropChoices.domAdapter.drop = () => { };
+      }
+    }
+  });
+}
+
+export function getVisibleElement(page: Page, selector: string) {
+  return page.locator(selector).filter({ visible: true });
+}
+
+export async function changeToolboxScrolling(page: Page, hasScroll: boolean) {
+  await page.waitForFunction(() => !!window["creator"]);
+  await page.evaluate((newVal) => {
+    window["creator"].toolbox.overflowBehavior = newVal ? "scroll" : "hideInMenu";
+  }, hasScroll);
+}
+
+export async function changeToolboxSearchEnabled(page: Page, enabled: boolean) {
+  await page.waitForFunction(() => !!window["creator"]);
+  await page.evaluate((newVal) => {
+    window["creator"].toolbox.searchEnabled = newVal;
+  }, enabled);
+}
+
+export async function changeToolboxLocation(page: Page, newVal: string) {
+  await page.waitForFunction(() => !!window["creator"]);
+  await page.evaluate((val) => {
+    window["creator"].toolboxLocation = val;
+  }, newVal);
+}
+
+export async function getPagesLength(page: Page): Promise<number> {
+  await page.waitForFunction(() => !!window["creator"]);
+  return await page.evaluate(() => window["creator"].survey.pages.length);
+}
+export async function getQuestionsLength(page: Page): Promise<number> {
+  await page.waitForFunction(() => !!window["creator"]);
+  return await page.evaluate(() => window["creator"].survey.getAllQuestions().length);
+}
+
+export async function getQuestionNameByIndex(page: Page, index: number): Promise<string> {
+  await page.waitForFunction(() => !!window["creator"]);
+  return await page.evaluate((i) => window["creator"].survey.getAllQuestions()[i].name, index);
+}
+
+export async function getItemValueByIndex(page: Page, questionName: string, index: number): Promise<string | undefined> {
+  await page.waitForFunction(() => !!window["creator"]);
+  return await page.evaluate(([qName, i]) => {
+    const creator = (window as any).creator;
+    if (!creator || !creator.survey) return undefined;
+    const question = creator.survey.getQuestionByName(qName);
+    const choices = question && question.visibleChoices ? question.visibleChoices : [];
+    const choice = choices[i];
+    return choice ? choice.value : undefined;
+  }, [questionName, index]);
+}
+
+export async function setAllowEditSurveyTitle(page: Page, newVal: boolean) {
+  await page.waitForFunction(() => !!window["creator"]);
+  await page.evaluate((val) => {
+    window["creator"].showSurveyHeader = val;
+  }, newVal);
+}
+
+export async function handleShiftEnter(page: Page, selector: string) {
+  await page.evaluate((sel: string) => {
+    const el = document.querySelector(sel);
+    if (el) {
+      el.addEventListener("keypress", function (e: Event) {
+        const ev = e as KeyboardEvent;
+        if (ev.charCode === 13 && ev.shiftKey) {
+          const editorEl = document.querySelector(sel) as HTMLElement;
+          const selection = window.getSelection()!;
+          const range = document.createRange();
+          editorEl.innerHTML += "<div><br/></div>";
+          range.setStart(editorEl, editorEl.childNodes.length);
+          range.setEnd(editorEl, editorEl.childNodes.length);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      });
+    }
+  }, selector);
+}
+
+export const selectedObjectTextSelector = ".svc-side-bar__container-header .sv-action--object-selector .sv-action-bar-item__title";
+
+export async function addQuestionByAddQuestionButton(page: Page, text: string) {
+  await page.locator(".svc-element__add-new-question .svc-element__question-type-selector").click();
+  await page.locator(".svc-list__item span").getByText(text, { exact: true }).filter({ visible: true }).click();
+}
+
+export function getAddNewQuestionButton(page: Page): Locator {
+  return page.locator(".svc-element__add-new-question > span").getByText("Add Question");
+}
+
+export function getToolboxItemByText(page: Page, text: string): Locator {
+  return page.locator(".svc-toolbox__item-title").getByText(text, { exact: true });
+}
+
+export function getSubToolboxItemByText(page: Page, text: string): Locator {
+  return page.locator(".svc-toolbox__item-subtype").getByText(text, { exact: true });
+}
+
+export { expect };

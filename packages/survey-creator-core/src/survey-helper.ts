@@ -8,10 +8,23 @@ import {
   Serializer,
   SurveyModel,
   PageModel,
+  PanelModel,
+  PanelModelBase,
+  settings,
+  IElement
 } from "survey-core";
 import { editorLocalization } from "./editorLocalization";
 import { ISurveyCreatorOptions } from "./creator-settings";
 import { wrapTextByCurlyBraces } from "./utils/creator-utils";
+
+export function getItemValueSeparator(): string {
+  const res = settings.itemValueSeparator;
+  return !!res ? res : "|";
+}
+
+export function getDefaultLocaleName(): string {
+  return settings.localization.defaultLocaleName || "default";
+}
 
 export enum ObjType {
   Unknown = "unknown",
@@ -26,8 +39,9 @@ export class SurveyHelper {
     const survey: SurveyModel = (<any>el).getSurvey();
     if (!survey) return el.name;
     if (el.isPage) return this.getNewPageName(survey.pages);
-    if (el.isPanel) return this.getNewPanelName(survey.getAllPanels());
-    return this.getNewQuestionName(survey.getAllQuestions(false, false, true));
+    const elements = (<Array<any>>survey.getAllQuestions(false, false, true)).concat(survey.getAllPanels());
+    if (el.isPanel) return this.getNewPanelName(elements);
+    return this.getNewQuestionName(elements);
   }
   public static getNewPageName(objs: Array<any>) {
     return SurveyHelper.getNewName(
@@ -61,7 +75,7 @@ export class SurveyHelper {
   }
   public static generateNewName(name: string): string {
     var pos = name.length;
-    while (pos > 0 && name[pos - 1] >= "0" && name[pos - 1] <= "9") {
+    while(pos > 0 && name[pos - 1] >= "0" && name[pos - 1] <= "9") {
       pos--;
     }
     var base = name.substring(0, pos);
@@ -78,7 +92,7 @@ export class SurveyHelper {
       hash[objs[i].name] = true;
     }
     var num = 1;
-    while (true) {
+    while(true) {
       if (!hash[baseName + num.toString()]) break;
       num++;
     }
@@ -139,6 +153,9 @@ export class SurveyHelper {
     }
     return result;
   }
+  public static isPanelOrQuestion(el: Base): boolean {
+    return el.isPanel || el.isQuestion || el.isPage;
+  }
   public static isPropertyVisible(obj: any, prop: JsonObjectProperty, options: ISurveyCreatorOptions = null, showMode: string = null, parentObj: any = null, parentProperty: JsonObjectProperty = null): boolean {
     if (!prop || !prop.visible) return false;
     if (!!showMode && !!prop.showMode && showMode !== prop.showMode && prop.locationInTable !== "both") return false;
@@ -166,7 +183,7 @@ export class SurveyHelper {
     el.scrollIntoView(getOptions ? getOptions(isNeedScrollToTop) : isNeedScrollToTop);
   }
   public static getScrollableDiv(el: HTMLElement): HTMLElement {
-    while (!!el) {
+    while(!!el) {
       if (!!el.id && el.id.indexOf("scrollableDiv") > -1) return el;
       if (!el.offsetParent) return null;
       el = <HTMLElement>el.offsetParent;
@@ -226,6 +243,16 @@ export class SurveyHelper {
   public static canSelectObj(obj: Base) {
     return !obj || obj["disableSelecting"] !== true;
   }
+  public static isChoiceItemPanel(panel: PanelModelBase): boolean {
+    return this.getChoiceIItemPanel(panel) !== null;
+  }
+  public static getChoiceIItemPanel(element: any): PanelModelBase {
+    while(!!element) {
+      if (element.isPanel && !!element.choiceItem) return <PanelModelBase>element;
+      element = element.parent;
+    }
+    return null;
+  }
   public static warnNonSupported(name: string, newPropertyName?: string) {
     let outputText = wrapTextByCurlyBraces(name) + " is not supported in V2.";
     if (!!newPropertyName) {
@@ -245,6 +272,10 @@ export class SurveyHelper {
     delete json["valueName"];
     delete json["choicesVisibleIf"];
     delete json["choicesEnableIf"];
+    delete json["columnsVisibleIf"];
+    delete json["columnsEnableIf"];
+    delete json["rowsVisibleIf"];
+    delete json["rowsEnableIf"];
     delete json["width"];
     delete json["minWidth"];
     delete json["maxWidth"];
@@ -278,7 +309,7 @@ export class SurveyHelper {
       .map((row) =>
         row.cells
           .map((cell) => cell.value || "")
-          .join(ItemValue.Separator)
+          .join(getItemValueSeparator())
           .replace(/\|$/, "")
       )
       .join("\n");
@@ -292,7 +323,7 @@ export class SurveyHelper {
     items.forEach((item) => {
       if (text) text += "\n";
       text += item.value;
-      if (item.pureText) text += ItemValue.Separator + item.pureText;
+      if (item.pureText) text += getItemValueSeparator() + item.pureText;
     });
 
     return text;
@@ -309,7 +340,7 @@ export class SurveyHelper {
     var texts = text.split("\n");
     for (var i = 0; i < texts.length; i++) {
       if (!texts[i]) continue;
-      var elements = texts[i].split(ItemValue.Separator);
+      var elements = texts[i].split(getItemValueSeparator());
       var valueItem = Serializer.createClass(className);
       properties.forEach((p, i) => {
         valueItem[p.name] = elements[i];
@@ -322,7 +353,7 @@ export class SurveyHelper {
   public static sortItems(items: Array<any>, propertyName = "text") {
     const getNumber = (str: string, index): number => {
       let strNum = "";
-      while (index < str.length && str[index] >= "0" && str[index] <= "9") {
+      while(index < str.length && str[index] >= "0" && str[index] <= "9") {
         strNum += str[index];
         index++;
       }
@@ -332,9 +363,9 @@ export class SurveyHelper {
       const aVal = !!a[propertyName] ? a[propertyName] : "";
       const bVal = !!b[propertyName] ? b[propertyName] : "";
       let index = 0;
-      while (index < aVal.length && index < bVal.length && aVal[index] === bVal[index]) index++;
+      while(index < aVal.length && index < bVal.length && aVal[index] === bVal[index]) index++;
       if (index < aVal.length && index < bVal.length) {
-        while (index > 0 && (aVal[index - 1] >= "0" && aVal[index - 1] <= "9")) index--;
+        while(index > 0 && (aVal[index - 1] >= "0" && aVal[index - 1] <= "9")) index--;
         const aNum = getNumber(aVal, index);
         const bNum = getNumber(bVal, index);
         if (aNum < bNum) return -1;
@@ -361,10 +392,33 @@ export class SurveyHelper {
   }
   public static getElementDeepLength(element: SurveyElement): number {
     let res: number = 0;
-    while (!!element) {
+    while(!!element) {
       if (element.isPanel) res++;
       element = <SurveyElement><any>element.parent;
     }
     return res;
+  }
+  public static getMaximumNestedPanelDepth(panel: PanelModel, currentDepth: number): number {
+    let maxDepth = currentDepth;
+    panel.elements.forEach(el => {
+      if (el.isPanel) {
+        const pDeep = SurveyHelper.getMaximumNestedPanelDepth(<PanelModel>el, currentDepth + 1);
+        if (pDeep > maxDepth) {
+          maxDepth = pDeep;
+        }
+      }
+    });
+    return maxDepth;
+  }
+  public static getElementParentContainers(element: SurveyElement, includingPage = true): SurveyElement[] {
+    const containers: SurveyElement[] = [];
+    let current = (element.parent || element.parentQuestion) as SurveyElement;
+    while(!!current) {
+      if (current.isInteractiveDesignElement && (!current.isPage || includingPage)) {
+        containers.push(current);
+      }
+      current = (current.parent || current.parentQuestion) as SurveyElement;
+    }
+    return containers;
   }
 }

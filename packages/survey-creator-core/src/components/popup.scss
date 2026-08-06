@@ -42,10 +42,12 @@
   &.sv-popup--modal-overlay {
     background: var(--ctr-popup-haze-background-color, var(--sjs-special-haze, #cceeee59));
     padding-top: var(--ctr-popup-margin-top-mobile, var(--sjs-spacing-x2));
+    max-height: calc(100vh - var(--ctr-popup-margin-top-mobile, var(--sjs-spacing-x2)));
+    box-sizing: content-box;
 
     & > .sv-popup__container {
       width: 100vw;
-      max-height: calc(100vh- var(--ctr-popup-margin-top-mobile, var(--sjs-spacing-x2)));
+      max-height: calc(100vh - var(--ctr-popup-margin-top-mobile, var(--sjs-spacing-x2)));
       height: calc(100vh - var(--ctr-popup-margin-top-mobile, var(--sjs-spacing-x2)));
 
       display: flex;
@@ -124,6 +126,10 @@
     color: var(--ctr-popup-title-color, var(--sjs-layer-1-foreground-100, #000000e6));
   }
 
+  .sv-popup__content {
+    @include ctrDefaultFont;
+  }
+
   &.sv-popup--menu-popup {
     .sv-popup-inner > .sv-popup__container,
     & > .sv-popup__container {
@@ -189,7 +195,6 @@
   //styles for dropdown overlay
   &.sv-popup--menu-phone,
   &.sv-popup--menu-tablet {
-
     .sv-menu-popup__button {
       @include ctrDefaultBoldFont;
       color: var(--ctr-actionbar-button-text-color, var(--sjs-primary-background-500, #19b394ff));

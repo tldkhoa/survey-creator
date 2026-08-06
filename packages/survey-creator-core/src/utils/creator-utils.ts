@@ -1,6 +1,5 @@
 import { defaultCss, IAction, ItemValue, MatrixDropdownColumn, Question, Serializer, SurveyElement, settings as surveySettings } from "survey-core";
 import { copyCssClasses } from "./utils";
-import { settings } from "../creator-settings";
 
 const opositeValues = {
   true: "false",
@@ -58,6 +57,15 @@ export function getNextItemText(choices: ItemValue[]): string {
   const nextValue = getNextValue("", values, true);
   return !!nextValue ? nextValue.toString() : "";
 }
+export function getNextColumnTitle(columns: MatrixDropdownColumn[]): string {
+  const ln = columns.length;
+  if (ln === 0) return "";
+  if (!columns[ln - 1].title || columns[ln - 1].title === columns[ln - 1].name) return "";
+  const values: Array<string> = [];
+  columns.forEach(col => { if (!!col.title && col.title !== col.name) values.push(col.title); });
+  const nextValue = getNextValue("", values, true);
+  return !!nextValue ? nextValue.toString() : "";
+}
 export function getNextValue(prefix: string, values: any[], isText?: boolean): string | number {
   let oposite: string | null = null;
   if (values.length > 0)
@@ -83,15 +91,14 @@ export function getNextValue(prefix: string, values: any[], isText?: boolean): s
     do {
       if (isNumber) {
         newValue = ++num;
-      }
-      else {
+      } else {
         var newNum = (num++).toString();
-        while (numStr.length > newNum.length) {
+        while(numStr.length > newNum.length) {
           newNum = "0" + newNum;
         }
         newValue = str.substring(0, numStrIndex) + newNum + str.substring(numStrIndex + numStr.length);
       }
-    } while (hasValueInArray(values, newValue));
+    } while(hasValueInArray(values, newValue));
     return newValue;
   }
   if (!prefix) {
@@ -101,12 +108,13 @@ export function getNextValue(prefix: string, values: any[], isText?: boolean): s
 }
 
 export function getQuestionFromObj(obj: SurveyElement): Question {
-  return (obj instanceof MatrixDropdownColumn) ? obj.templateQuestion : (obj as Question);
+  return (obj instanceof MatrixDropdownColumn) ? (<MatrixDropdownColumn>obj).templateQuestion : (obj as Question);
 }
 
-export function scrollElementIntoView(elementId: string) {
-  if (!elementId || typeof surveySettings.environment.root === "undefined") return;
-  const el = surveySettings.environment.root.getElementById(elementId);
+export function scrollElementIntoView(elementId: string, surveyRootElement: HTMLElement) {
+  const root = surveyRootElement?.getRootNode() || surveySettings.environment.root;
+  if (typeof Document === "undefined" || !(root instanceof Document || root instanceof ShadowRoot) || !elementId) return;
+  const el = root.getElementById(elementId);
   if (!el) return;
   el.scrollIntoView({ behavior: "smooth", block: "center", inline: "start" });
 }
@@ -120,5 +128,5 @@ export function assignDefaultClasses(destination: any, questionType: string) {
 }
 
 export function wrapTextByCurlyBraces(text: string) {
-  return settings.logic.openBracket + text + settings.logic.closeBracket;
+  return surveySettings.expressionVariableDelimiters.start + text + surveySettings.expressionVariableDelimiters.end;
 }

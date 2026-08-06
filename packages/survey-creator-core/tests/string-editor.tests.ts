@@ -1,3 +1,4 @@
+import { describe, expect, test, vi } from "vitest";
 import { StringEditorConnector, StringItemsNavigatorBase, StringEditorViewModelBase } from "../src/components/string-editor";
 import { SurveyModel, LocalizableString, Serializer, QuestionMatrixDropdownModel, QuestionSelectBase, ItemValue, QuestionDropdownModel, QuestionRadiogroupModel, QuestionPanelDynamicModel, sanitizeEditableContent, settings, QuestionRatingModel, QuestionMultipleTextModel, QuestionMatrixModel, QuestionCheckboxModel, QuestionTextModel, QuestionMatrixDynamicModel, QuestionImagePickerModel } from "survey-core";
 import { CreatorTester } from "./creator-tester";
@@ -5,9 +6,9 @@ import { ItemValueWrapperViewModel } from "../src/components/item-value";
 import { QuestionRatingAdornerViewModel } from "../src/components/question-rating";
 import { QuestionAdornerViewModel } from "../src/components/question";
 
-jest.mock("survey-core", () => ({
-  ...jest["requireActual"]("survey-core"),
-  sanitizeEditableContent: jest.fn(),
+vi.mock("survey-core", async () => ({
+  ...await vi.importActual("survey-core"),
+  sanitizeEditableContent: vi.fn(),
 }));
 test("Test css", (): any => {
   const creator = new CreatorTester();
@@ -48,8 +49,8 @@ test("Test string editor content editable", (): any => {
     "description"
   ).readOnly = true;
 
-  creator.onGetPropertyReadOnly.add(function (editor, options) {
-    var obj = options.obj;
+  creator.onPropertyGetReadOnly.add(function (editor, options) {
+    var obj = options.element;
     if (!obj || !obj.page) return;
 
     //you may check obj.getType();
@@ -124,36 +125,36 @@ test("Test string editor select questions items readonly", (): any => {
   expect(checkItemEdit()).toEqual([false, false, false, false, true, true]);
   Serializer.getProperty("dropdown", "choices").readOnly = false;
 
-  creator.onGetPropertyReadOnly.add(function (editor, options) {
-    if (options.obj.getType() === "dropdown" && options.propertyName == "choices")
+  creator.onPropertyGetReadOnly.add(function (editor, options) {
+    if (options.element?.isDescendantOf("dropdown") && options.property.name == "choices")
       options.readOnly = true;
   });
   expect(checkItemEdit()).toEqual([false, false, false, false, true, true]);
 
-  creator.onGetPropertyReadOnly.add(function (editor, options) {
-    if (options.obj.typeName === "itemvalue" && options.parentObj && options.parentObj.name == "q0" && options.parentObj.choices.indexOf(options.obj) == 0)
+  creator.onPropertyGetReadOnly.add(function (editor, options) {
+    if (options.element?.isDescendantOf("itemvalue") && options.parentElement && options.parentElement.name == "q0" && options.parentElement.choices.indexOf(options.element) == 0)
       options.readOnly = false;
   });
   expect(checkItemEdit()).toEqual([false, false, false, false, true, true]);
-  creator.onGetPropertyReadOnly.clear();
+  creator.onPropertyGetReadOnly.clear();
 
-  creator.onGetPropertyReadOnly.add(function (editor, options) {
-    if (options.obj.typeName === "itemvalue" && options.parentObj && options.parentObj.name == "q0" && options.parentObj.choices.indexOf(options.obj) == 0)
+  creator.onPropertyGetReadOnly.add(function (editor, options) {
+    if (options.element?.isDescendantOf("itemvalue") && options.parentElement && options.parentElement.name == "q0" && options.parentElement.choices.indexOf(options.element) == 0)
       options.readOnly = true;
   });
   expect(checkItemEdit()).toEqual([false, true, true, true, true, true]);
-  creator.onGetPropertyReadOnly.clear();
+  creator.onPropertyGetReadOnly.clear();
 
   creator.onElementAllowOperations.add(function (editor, options) {
-    if (options.obj.name === "q1")
+    if (options.element.name === "q1")
       options.allowEdit = false;
   });
   expect(checkItemEdit()).toEqual([true, true, false, false, true, true]);
 
   creator.onCollectionItemAllowOperations.add(function (editor, options) {
-    if (options.obj.name == "q0" && options.collection.indexOf(options.item) == 0)
+    if (options.element.name == "q0" && options.collection.indexOf(options.item) == 0)
       options.allowEdit = false;
-    if (options.obj.name == "q1" && options.collection.indexOf(options.item) == 1)
+    if (options.element.name == "q1" && options.collection.indexOf(options.item) == 1)
       options.allowEdit = true;
   });
   expect(checkItemEdit()).toEqual([false, true, false, false, true, true]);
@@ -270,7 +271,7 @@ test("Test string editor content editable for matrix and panels", (): any => {
   expect(itemValue.locText.renderAs).toEqual("editableStringRendererName");
 });
 
-test("Test string editor inplaceEditForValues", (): any => {
+test("Test string editor inplaceEditChoiceValues + creator.trimValues", (): any => {
   let creator = new CreatorTester();
   creator.JSON = {
     "pages": [
@@ -309,13 +310,61 @@ test("Test string editor inplaceEditForValues", (): any => {
   expect(otherItem.locText.text).toEqual("Other changed");
   expect(q0.otherText).toEqual("Other changed");
 
-  creator.inplaceEditForValues = true;
+  creator.inplaceEditChoiceValues = true;
   seChoice.onBlur({ target: { innerText: "newItemValue", innerHTML: "newItemValue", setAttribute: () => { }, removeAttribute: () => { } } });
   expect(itemValue.locText.text).toEqual("newItem");
   expect(itemValue.value).toEqual("newItemValue");
   expect(itemValue.text).toEqual("newItem");
+
+  //creator.trimValues=true, Issue#7180
+  creator.trimValues = true;
+  seChoice.onBlur({ target: { innerText: "  trimValue  ", innerHTML: "  trimValue  ", setAttribute: () => { }, removeAttribute: () => { } } });
+  expect(itemValue.value).toEqual("trimValue");
 });
-test("Test string editor inplaceEditForValues + сorrect non-unique value", (): any => {
+test("Editing dynamic panel template title/description on the design surface updates templateTitle/templateDescription in Property Grid, #7876", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      {
+        elements: [
+          {
+            type: "paneldynamic",
+            name: "panel",
+            templateTitle: "Initial title",
+            templateDescription: "Initial description"
+          }
+        ]
+      }
+    ]
+  };
+  const question = <QuestionPanelDynamicModel>creator.survey.getQuestionByName("panel");
+  creator.selectElement(question);
+
+  const propertyGrid = creator["designerPropertyGrid"].survey;
+  const templateTitleQuestion = propertyGrid.getQuestionByName("templateTitle");
+  const templateDescriptionQuestion = propertyGrid.getQuestionByName("templateDescription");
+  expect(templateTitleQuestion.value).toEqual("Initial title");
+  expect(templateDescriptionQuestion.value).toEqual("Initial description");
+
+  // The design surface renders the template panel; its title/description inline editors edit template.locTitle/locDescription
+  const template = question.getPanelInDesignMode();
+  const titleEditor = new StringEditorViewModelBase(template.locTitle, creator);
+  titleEditor.onBlur({ target: { innerText: "Edited title", innerHTML: "Edited title", setAttribute: () => { }, removeAttribute: () => { } } });
+  const descriptionEditor = new StringEditorViewModelBase(template.locDescription, creator);
+  descriptionEditor.onBlur({ target: { innerText: "Edited description", innerHTML: "Edited description", setAttribute: () => { }, removeAttribute: () => { } } });
+
+  expect(question.templateTitle).toEqual("Edited title");
+  expect(question.templateDescription).toEqual("Edited description");
+  expect(templateTitleQuestion.value).toEqual("Edited title");
+  expect(templateDescriptionQuestion.value).toEqual("Edited description");
+
+  // Clearing the values on the design surface should also update the Property Grid
+  titleEditor.onBlur({ target: { innerText: "", innerHTML: "", setAttribute: () => { }, removeAttribute: () => { } } });
+  descriptionEditor.onBlur({ target: { innerText: "", innerHTML: "", setAttribute: () => { }, removeAttribute: () => { } } });
+  expect(templateTitleQuestion.value).toBeFalsy();
+  expect(templateDescriptionQuestion.value).toBeFalsy();
+});
+test("Test string editor inplaceEditChoiceValues + correct non-unique value", (): any => {
   let creator = new CreatorTester();
   creator.JSON = {
     "pages": [
@@ -335,7 +384,7 @@ test("Test string editor inplaceEditForValues + сorrect non-unique value", (): 
       }
     ]
   };
-  creator.inplaceEditForValues = true;
+  creator.inplaceEditChoiceValues = true;
   const q = <QuestionRadiogroupModel>creator.survey.getQuestionByName("q0");
   const itemValue = q.choices[2];
   var seChoice = new StringEditorViewModelBase(itemValue.locText, creator);
@@ -375,7 +424,7 @@ test("Sanitizing in compostion input", (): any => {
   stringEditorSurveyTitle.onInput({ target: null });
   stringEditorSurveyTitle.onInput({ target: null });
   stringEditorSurveyTitle.onInput({ target: null });
-  expect(sanitizeEditableContent).toBeCalledTimes(0); // no sanitizer calls according new new approach
+  expect(sanitizeEditableContent).toHaveBeenCalledTimes(0); // no sanitizer calls according new new approach
 
   stringEditorSurveyTitle.onCompositionStart({ target: null });
   stringEditorSurveyTitle.onInput({ target: null });
@@ -383,7 +432,7 @@ test("Sanitizing in compostion input", (): any => {
   stringEditorSurveyTitle.onInput({ target: null });
   stringEditorSurveyTitle.onInput({ target: null });
   stringEditorSurveyTitle.onCompositionEnd({ target: null });
-  expect(sanitizeEditableContent).toBeCalledTimes(0); // no sanitizer calls according new new approach
+  expect(sanitizeEditableContent).toHaveBeenCalledTimes(0); // no sanitizer calls according new new approach
 });
 
 test("Maxlen check", (): any => {
@@ -396,6 +445,50 @@ test("Maxlen check", (): any => {
   var target = { innerText: "very long title" };
   stringEditorSurveyTitle.onInput({ target: target });
   expect(target.innerText).toEqual("very long ti");
+  Serializer.findProperty("survey", "title").maxLength = -1;
+});
+
+test("Maxlen and required", (): any => {
+  Serializer.findProperty("survey", "title").maxLength = 12;
+  Serializer.findProperty("survey", "title").isRequired = true;
+  let creator = new CreatorTester();
+  const survey: SurveyModel = new SurveyModel({ "title": "t" });
+  const locStrSurvey: LocalizableString = new LocalizableString(survey, false, "title");
+  var stringEditorSurveyTitle = new StringEditorViewModelBase(locStrSurvey, creator);
+  expect(stringEditorSurveyTitle.characterCounter.remainingCharacterCounter).toBe(undefined);
+  var target = { innerText: "t", focus: () => { }, parentElement: { click: () => { } } };
+  stringEditorSurveyTitle.onFocus({ target: target });
+  target.innerText = "title";
+  stringEditorSurveyTitle.onInput({ target: target });
+  expect(stringEditorSurveyTitle.characterCounter.remainingCharacterCounter).toBe("5/12");
+  stringEditorSurveyTitle.onBlur({ target: target });
+
+  stringEditorSurveyTitle.onFocus({ target: target });
+  target.innerText = "";
+  stringEditorSurveyTitle.onInput({ target: target });
+  expect(stringEditorSurveyTitle.characterCounter.remainingCharacterCounter).toBe("0/12");
+
+  stringEditorSurveyTitle.onBlur({ target: target });
+  stringEditorSurveyTitle.onFocus({ target: target });
+  expect(stringEditorSurveyTitle.characterCounter.remainingCharacterCounter).toBe("0/12");
+  Serializer.findProperty("survey", "title").maxLength = -1;
+  Serializer.findProperty("survey", "title").required = false;
+});
+
+test("Maxlen and EOL", (): any => {
+  Serializer.findProperty("survey", "title").maxLength = 12;
+  let creator = new CreatorTester();
+  const survey: SurveyModel = new SurveyModel({ "title": "t" });
+  const locStrSurvey: LocalizableString = new LocalizableString(survey, false, "title");
+  var stringEditorSurveyTitle = new StringEditorViewModelBase(locStrSurvey, creator);
+  expect(stringEditorSurveyTitle.characterCounter.remainingCharacterCounter).toBe(undefined);
+  var target = { innerText: "t", focus: () => { }, parentElement: { click: () => { } } };
+
+  stringEditorSurveyTitle.onFocus({ target: target });
+  target.innerText = "\n";
+  stringEditorSurveyTitle.onInput({ target: target });
+  expect(stringEditorSurveyTitle.characterCounter.remainingCharacterCounter).toBe("0/12");
+
   Serializer.findProperty("survey", "title").maxLength = -1;
 });
 
@@ -421,7 +514,7 @@ test("StringEditorConnector for selectbase questions", (): any => {
   };
   const question = creator.survey.getQuestionByName("q1") as QuestionRadiogroupModel;
   creator.selectElement(question);
-  creator.maximumChoicesCount = 3;
+  creator.maxChoices = 3;
 
   const questionAdorner = new QuestionAdornerViewModel(
     creator,
@@ -574,7 +667,7 @@ test("StringEditorConnector for multiple text questions", (): any => {
 
 test("StringEditorConnector for matrix questions (columns)", (): any => {
   const creator = new CreatorTester();
-  creator.maximumColumnsCount = 3;
+  creator.maxColumns = 3;
   creator.JSON = {
     elements: [
       { type: "matrix", name: "q1", columns: ["Column 1", "Column 2"], rows: ["Row 1", "Row 2"] },
@@ -622,7 +715,7 @@ test("StringEditorConnector for matrix questions (columns)", (): any => {
 
 test("StringEditorConnector for matrixdropdown questions (columns)", (): any => {
   const creator = new CreatorTester();
-  creator.maximumColumnsCount = 3;
+  creator.maxColumns = 3;
   creator.JSON = {
     elements: [
       { type: "matrixdropdown", name: "q2", columns: [{ name: "Column 1" }, { name: "Column 2" }], rows: ["Row 1", "Row 2"] },
@@ -673,6 +766,33 @@ test("StringEditorConnector for matrixdropdown questions (columns)", (): any => 
   }
 });
 
+test("StringEditorConnector for matrixdropdown - auto generate title on adding column", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      { type: "matrixdropdown", name: "q1", columns: [{ name: "col1", title: "Column 1" }, { name: "col2", title: "Column 2" }], rows: ["Row 1"] },
+      { type: "matrixdynamic", name: "q2", columns: [{ name: "col1", title: "Column 1" }, { name: "col2", title: "Column 2" }] }
+    ]
+  };
+  const allQuestions = creator.survey.getAllQuestions();
+
+  for (var i = 0; i < allQuestions.length; i++) {
+    const question = allQuestions[i] as any;
+    creator.selectElement(question);
+
+    const questionAdorner = new QuestionAdornerViewModel(
+      creator,
+      question,
+      <any>undefined
+    );
+    var connectorItem2 = StringEditorConnector.get(question.columns[1].locTitle);
+    connectorItem2.onEditComplete.fire(null, {});
+    expect(question.columns).toHaveLength(3);
+    expect(question.columns[2].name).toEqual("col3");
+    expect(question.columns[2].title).toEqual("Column 3");
+  }
+});
+
 test("StringEditorConnector for matrix questions (rows)", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -686,7 +806,7 @@ test("StringEditorConnector for matrix questions (rows)", (): any => {
   for (var i = 0; i < allQuestions.length; i++) {
     const question = allQuestions[i] as any;
     creator.selectElement(question);
-    creator.maximumRowsCount = 3;
+    creator.maxRows = 3;
 
     const questionAdorner = new QuestionAdornerViewModel(
       creator,
@@ -729,7 +849,7 @@ test("StringEditorConnector for matrix - onItemValueAdded event", (): any => {
   var log = "";
 
   creator.onItemValueAdded.add((sender, options) => {
-    log += (options.obj as QuestionMatrixModel).name + ":" + options.itemValues.map(c => c.title).join(",") + "+" + options.newItem.title;
+    log += (options.element as QuestionMatrixModel).name + ":" + options.itemValues.map(c => c.title).join(",") + "+" + options.newItem.title;
   });
   creator.JSON = {
     elements: [
@@ -802,8 +922,8 @@ test("StringEditor on property value changing", () => {
   const question = creator.survey.getQuestionByName("q1") as QuestionRadiogroupModel;
   var stringEditorQuestion = new StringEditorViewModelBase(question.locTitle, creator);
   var eventRaised = 0;
-  creator.onPropertyValueChanging.add((sender, options) => {
-    if (!!options.value && options.propertyName === "title" && options.obj == question) {
+  creator.onBeforePropertyChanged.add((sender, options) => {
+    if (!!options.oldValue && options.propertyName === "title" && options.element == question) {
       eventRaised++;
       if (options.newValue == "a") {
         options.newValue = "b";
@@ -821,46 +941,13 @@ test("StringEditor on property value changing", () => {
   expect(question.locTitle.text).toEqual("c");
 });
 
-test("StringEditor Shift+Tab Safari - https://github.com/surveyjs/survey-creator/issues/3568", () => {
+test("StringEditor onPropertyGetReadOnly for radio/checkbox - https://github.com/surveyjs/survey-creator/issues/3658", () => {
   const creator = new CreatorTester();
   const survey: SurveyModel = new SurveyModel({
     pages: [
       {
         elements: [
-          { name: "q", type: "text" }
-        ]
-      }
-    ]
-  });
-
-  const locStrSurvey: LocalizableString = new LocalizableString(survey, false, "description");
-  var stringEditorSurveyTitle = new StringEditorViewModelBase(locStrSurvey, creator);
-
-  var attrTest, valueTest;
-  var event = {
-    target: {
-      parentElement: { click: () => { } },
-      innerText: "a", setAttribute: (attr, val) => {
-        attrTest = attr;
-        valueTest = val;
-      }, removeAttribute: (attr, val) => { attrTest = attr; }
-    }
-  };
-  stringEditorSurveyTitle.onFocus(event);
-  expect(attrTest).toEqual("tabindex");
-  expect(valueTest).toEqual(-1);
-  attrTest = null;
-  stringEditorSurveyTitle.onBlur(event);
-  expect(attrTest).toEqual("tabindex");
-});
-
-test("StringEditor onGetPropertyReadOnly for radio/checkbox - https://github.com/surveyjs/survey-creator/issues/3658", () => {
-  const creator = new CreatorTester();
-  const survey: SurveyModel = new SurveyModel({
-    pages: [
-      {
-        elements: [
-          { name: "q", type: "checkbox", choices: [1, 2, 3], hasOther: true }
+          { name: "q", type: "checkbox", choices: [1, 2, 3], showOtherItem: true }
         ]
       }
     ]
@@ -870,8 +957,8 @@ test("StringEditor onGetPropertyReadOnly for radio/checkbox - https://github.com
   const locStrOtherItem: LocalizableString = question.otherItem.locText;
   var stringEditorSurveyTitle = new StringEditorViewModelBase(locStrOtherItem, creator);
 
-  creator.onGetPropertyReadOnly.add((sender, options) => {
-    if (options.property.name === "otherText" && options.obj.getType() === "checkbox") {
+  creator.onPropertyGetReadOnly.add((sender, options) => {
+    if (options.property.name === "otherText" && options.element.getType() === "checkbox") {
       options.readOnly = true;
     }
   });
@@ -922,9 +1009,9 @@ test("StringEditor multiline paste with tabs and empty lines for selectbase ques
   expect(question.choices.map(c => c.text)).toEqual(["item1", "a", "b", "item3"]);
 });
 
-test("StringEditor multiline paste for selectbase questions - inplaceEditForValues", (): any => {
+test("StringEditor multiline paste for selectbase questions - inplaceEditChoiceValues", (): any => {
   const creator = new CreatorTester();
-  creator.inplaceEditForValues = true;
+  creator.inplaceEditChoiceValues = true;
   creator.JSON = {
     elements: [
       { type: "radiogroup", name: "q1", choices: ["item1", "item2", "item3"] },
@@ -1011,7 +1098,7 @@ test("StringEditor Navigator - supported types", (): any => {
   expect(StringItemsNavigatorBase.setQuestion(<any>{ element: new QuestionRadiogroupModel("q") })).toBeTruthy();
   expect(StringItemsNavigatorBase.setQuestion(<any>{ element: new QuestionImagePickerModel("q") })).toBeFalsy();
 });
-test("Test string editor inplaceEditForValues without Creator", (): any => {
+test("Test string editor inplaceEditChoiceValues without Creator", (): any => {
   const survey = new SurveyModel({
     "pages": [
       {
@@ -1085,9 +1172,9 @@ test("Test string editor description clear (with EOL)", (): any => {
   expect(q0.locDescription.text).toEqual("");
 });
 
-test("StringEditor multiline paste for selectbase questions should respect creator.maximumChoicesCount", (): any => {
+test("StringEditor multiline paste for selectbase questions should respect creator.maxChoices", (): any => {
   const creator = new CreatorTester();
-  creator.maximumChoicesCount = 4;
+  creator.maxChoices = 4;
   creator.JSON = {
     elements: [
       { type: "radiogroup", name: "q1", choices: ["item1", "item2"] },
@@ -1106,4 +1193,115 @@ test("StringEditor multiline paste for selectbase questions should respect creat
   connectorItem2.onTextChanging.fire(null, { value: "\na\nb\r\nc\nd\n" });
   expect(question.choices.map(c => c.text)).toEqual(["a", "b", "c", "item2"]);
   expect(question.choices.map(c => c.value)).toEqual(["item3", "item4", "item5", "item2"]);
+});
+
+test("onCollectionItemDeleting should fire when removing matrix columns via design surface", (): any => {
+  const creator = new CreatorTester();
+  let deletingLog: string[] = [];
+  creator.onCollectionItemDeleting.add((sender, options) => {
+    deletingLog.push(options.propertyName + ":" + options.item.value);
+    if (options.collection.length === 1) {
+      options.allow = false;
+    }
+  });
+  creator.JSON = {
+    elements: [
+      { type: "matrix", name: "q1", columns: ["Column 1", "Column 2"], rows: ["Row 1", "Row 2"] },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1") as QuestionMatrixModel;
+  creator.selectElement(question);
+
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+  const connectorCol1 = StringEditorConnector.get(question.columns[0].locText);
+  const connectorCol2 = StringEditorConnector.get(question.columns[1].locText);
+
+  // Remove column 2 via backspace - should fire onCollectionItemDeleting
+  connectorCol2.onBackspaceEmptyString.fire(null, {});
+  expect(deletingLog).toContain("columns:Column 2");
+  expect(question.columns.map(c => c.value)).toEqual(["Column 1"]);
+
+  // Try removing the last column - should be prevented by the callback
+  deletingLog = [];
+  connectorCol1.onBackspaceEmptyString.fire(null, {});
+  expect(deletingLog).toContain("columns:Column 1");
+  expect(question.columns.map(c => c.value)).toEqual(["Column 1"]);
+});
+
+test("onCollectionItemDeleting should fire when removing matrix rows via design surface", (): any => {
+  const creator = new CreatorTester();
+  let deletingLog: string[] = [];
+  creator.onCollectionItemDeleting.add((sender, options) => {
+    deletingLog.push(options.propertyName + ":" + options.item.value);
+    if (options.collection.length === 1) {
+      options.allow = false;
+    }
+  });
+  creator.JSON = {
+    elements: [
+      { type: "matrix", name: "q1", columns: ["Column 1", "Column 2"], rows: ["Row 1", "Row 2"] },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1") as QuestionMatrixModel;
+  creator.selectElement(question);
+
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+  const connectorRow1 = StringEditorConnector.get(question.rows[0].locText);
+  const connectorRow2 = StringEditorConnector.get(question.rows[1].locText);
+
+  // Remove row 2 via backspace - should fire onCollectionItemDeleting
+  connectorRow2.onBackspaceEmptyString.fire(null, {});
+  expect(deletingLog).toContain("rows:Row 2");
+  expect(question.rows.map(r => r.value)).toEqual(["Row 1"]);
+
+  // Try removing the last row - should be prevented by the callback
+  deletingLog = [];
+  connectorRow1.onBackspaceEmptyString.fire(null, {});
+  expect(deletingLog).toContain("rows:Row 1");
+  expect(question.rows.map(r => r.value)).toEqual(["Row 1"]);
+});
+
+test("onCollectionItemDeleting should fire when removing matrixdropdown columns via design surface", (): any => {
+  const creator = new CreatorTester();
+  let deletingLog: string[] = [];
+  creator.onCollectionItemDeleting.add((sender, options) => {
+    deletingLog.push(options.propertyName + ":" + options.item.name);
+    if (options.collection.length === 1) {
+      options.allow = false;
+    }
+  });
+  creator.JSON = {
+    elements: [
+      { type: "matrixdropdown", name: "q1", columns: [{ name: "Column 1" }, { name: "Column 2" }], rows: ["Row 1", "Row 2"] },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1") as QuestionMatrixDropdownModel;
+  creator.selectElement(question);
+
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+  const connectorCol1 = StringEditorConnector.get(question.columns[0].locTitle);
+  const connectorCol2 = StringEditorConnector.get(question.columns[1].locTitle);
+
+  // Remove column 2 via backspace - should fire onCollectionItemDeleting
+  connectorCol2.onBackspaceEmptyString.fire(null, {});
+  expect(deletingLog).toContain("columns:Column 2");
+  expect(question.columns.map(c => c.name)).toEqual(["Column 1"]);
+
+  // Try removing the last column - should be prevented by the callback
+  deletingLog = [];
+  connectorCol1.onBackspaceEmptyString.fire(null, {});
+  expect(deletingLog).toContain("columns:Column 1");
+  expect(question.columns.map(c => c.name)).toEqual(["Column 1"]);
 });

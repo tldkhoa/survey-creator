@@ -12,8 +12,10 @@ export class TabLogicPlugin implements ICreatorPlugin {
   private filterActionTypeAction: Action;
   private fastEntryAction: Action;
   public model: SurveyLogicUI;
+
+  public static iconName = "icon-logic-24x24";
+
   constructor(private creator: SurveyCreatorModel) {
-    creator.addTab({ name: "logic", plugin: this, iconName: "icon-logic-24x24" });
     this.createActions().forEach(action => creator.toolbar.actions.push(action));
   }
   public activate(): void {
@@ -42,18 +44,20 @@ export class TabLogicPlugin implements ICreatorPlugin {
   private createFilterTypeTitleUpdater(): any {
     return <any>new ComputedUpdater<string>(() => {
       let loc = this.creator.locale;
-      if(!loc) loc = "en";
+      if (!loc) loc = "en";
       const type = this.model.actionTypeFilter;
       const allType = this.showAllActionTypesText;
-      return !!type ? this.model.getTypeByName(type).displayName : allType; });
+      return !!type ? this.model.getTypeByName(type).displayName : allType;
+    });
   }
   private createFilterQuestionTitleUpdater(): any {
     return <any>new ComputedUpdater<string>(() => {
       let loc = this.creator.locale;
-      if(!loc) loc = "en";
+      if (!loc) loc = "en";
       const questionFilter = this.model.questionFilter;
       const allQuestions = this.showAllQuestionsText;
-      return !!questionFilter ? questionFilter : allQuestions; });
+      return !!questionFilter ? questionFilter : allQuestions;
+    });
   }
   public update(): void {
     if (!this.model) return;
@@ -62,7 +66,7 @@ export class TabLogicPlugin implements ICreatorPlugin {
   public canDeactivateAsync(onSuccess: () => void): void {
     if (!!this.model) {
       this.model.tryLeaveUI((res) => {
-        if(!res) {
+        if (!res) {
           this.creator.notify(editorLocalization.getString("ed.lg.expressionInvalid"), "error");
         } else {
           onSuccess();
@@ -94,7 +98,7 @@ export class TabLogicPlugin implements ICreatorPlugin {
   public createActions() {
     const items: Array<Action> = [];
     const onQuestionPopupShow = () => {
-      const items = this.model.getUsedQuestions().map(question => { return { id: question.name, title: this.creator.getObjectDisplayName(question, "logic-tab:question-filter", "condition", question.name) }; });
+      const items = this.model.getUsedQuestions().map(question => { return { id: question.name, title: this.creator.getObjectDisplayName(question, "logic-tab:question-filter", "condition") }; });
       SurveyHelper.sortItems(items, "title");
       const listModel = this.filterQuestionAction.popupModel.contentComponentData.model;
       listModel.setItems([{ id: null, title: this.showAllQuestionsText }].concat(items));
@@ -145,9 +149,10 @@ export class TabLogicPlugin implements ICreatorPlugin {
     });
     items.push(this.filterActionTypeAction);
 
-    if (this.creator.allowEditExpressionsInTextEditor) {
+    if (this.creator.logicAllowTextEditExpressions) {
       this.fastEntryAction = new Action({
         id: "svc-logic-fast-entry",
+        css: "sv-action--logic-fast-entry",
         iconName: "icon-fast-entry",
         iconSize: "auto",
         locTitleName: "pe.fastEntry",

@@ -16,6 +16,25 @@ import { DropIndicatorPosition } from "../drag-drop-enums";
 import { cleanHtmlElementAfterAnimation, prepareElementForVerticalAnimation } from "survey-core";
 import { SurveyElementActionContainer } from "./action-container-view-model";
 
+function debounce(func, delay) {
+  let timeout;
+  return function (...args) {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => {
+      func.apply(this, args);
+    }, delay);
+  };
+}
+
+const updateRowsVisibility = debounce((target: SurveyElementAdornerBase) => {
+  if (target.creator.rootElement?.getAnimations({ subtree: true }).filter((animation => animation.effect.getComputedTiming().activeDuration !== Infinity && (animation.pending || animation.playState !== "finished")))[0]) {
+    updateRowsVisibility(target);
+  } else {
+    target.creator.survey.pages.forEach(p => p.ensureRowsVisibility());
+    target.creator.survey.getAllPanels().forEach(p => p.ensureRowsVisibility());
+  }
+}, 50);
+
 export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> extends Base {
   public static AdornerValueName = "__sjs_creator_adorner";
   protected expandCollapseAction: IAction;
@@ -29,16 +48,15 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
   @property({ defaultValue: true }) needToRenderContent: boolean;
   @property({ defaultValue: true }) allowExpandCollapse: boolean;
   @property({
-    onSet: (val, target: SurveyElementAdornerBase<T>) => {
+    onSet: (val, target, prevVal) => {
       target.renderedCollapsed = val;
       if (!val) target.needToRenderContent = true;
       if (target.creator.designerStateManager && target.surveyElement) {
         target.creator.designerStateManager.setElementCollapsed(target.surveyElement, val);
       }
-      setTimeout(() => {
-        target.creator.survey.pages.forEach(p => p.ensureRowsVisibility());
-        target.creator.survey.getAllPanels().forEach(p => p.ensureRowsVisibility());
-      }, 50);
+      if (!!val !== !!prevVal) {
+        updateRowsVisibility(target);
+      }
     }
   }) collapsed: boolean;
   @property() private _renderedCollapsed: boolean;
@@ -82,6 +100,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
       this.hoverTimeout = undefined;
       this.isHovered = false;
     }
+    this.actionContainer.allowResponsiveness();
   }
 
   private getExpandCollapseAnimationOptions(): IAnimationConsumer {
@@ -143,7 +162,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
     this._renderedCollapsed = !val;
   }, () => !this.renderedCollapsed);
   public set renderedCollapsed(val: boolean) {
-    if (this.animationAllowed && val !== this.renderedCollapsed) this.expandCollapseAnimationRunning = true;
+    if (this.animationAllowed && val !== this.renderedCollapsed)this.expandCollapseAnimationRunning = true;
     this.animationCollapsed.sync(!val);
   }
   public get renderedCollapsed(): boolean {
@@ -203,7 +222,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
   }
   public dblclick(event) {
     if (this.allowExpandCollapseByDblClick(event.target)) {
-      if (this.allowExpandCollapse) this.collapsed = !this.collapsed;
+      if (this.allowExpandCollapse)this.collapsed = !this.collapsed;
     }
     event.stopPropagation();
   }
@@ -213,7 +232,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
       this.updateActionsProperties();
     }
   };
-  public surveyElement: T
+  public surveyElement: T;
   get element() {
     return this.surveyElement;
   }
@@ -256,6 +275,17 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
       this.updateActionsProperties();
     }
   };
+  private creatorElementTypeRestrictionChanged: (sender: Base, options: any) => void = (_, options) => {
+    this.onElementTypeRestrictionChanged(options.elType);
+  };
+  protected onElementTypeRestrictionChanged(elType: string): void {
+    const el = this.surveyElement;
+    if (!el) return;
+    const elements = el["elements"] || el["templateElements"];
+    if (el.getType() === elType || (Array.isArray(elements) && elements.length > 0)) {
+      this.updateActionsProperties();
+    }
+  }
   public static GetAdorner<V = SurveyElementAdornerBase>(surveyElement: Base): V {
     return surveyElement.getPropertyValue(SurveyElementAdornerBase.AdornerValueName) as V;
   }
@@ -291,6 +321,10 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
         }, "questionSelected"
       );
       this.restoreState();
+      if (surveyElement.getPropertyValue("isSelectedInDesigner")) {
+        this.onElementSelectedChanged(true);
+        this.actionContainer.allowResponsiveness();
+      }
       this.updateActionsContainer(surveyElement);
       this.updateActionsProperties();
       surveyElement.setPropertyValue(SurveyElementAdornerBase.AdornerValueName, this);
@@ -314,6 +348,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
     if (this.surveyElement != surveyElement) {
       this.setSurveyElement(surveyElement);
       this.creator.onLocaleChanded.add(this.creatorOnLocaleChanged);
+      this.creator.onElementTypeRestrictionChanged.add(this.creatorElementTypeRestrictionChanged);
       this.creator.sidebar.onPropertyChanged.add(this.sidebarFlyoutModeChangedFunc);
     }
   }
@@ -327,6 +362,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
     this.detachOnlyMyElement();
     this.surveyElement = undefined;
     this.creator.onLocaleChanded.remove(this.creatorOnLocaleChanged);
+    this.creator.onElementTypeRestrictionChanged.remove(this.creatorElementTypeRestrictionChanged);
     this.creator.sidebar.onPropertyChanged.remove(this.sidebarFlyoutModeChangedFunc);
   }
   public dispose(): void {
@@ -345,6 +381,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
   protected onElementSelectedChanged(isSelected: boolean): void {
     if (!isSelected) return;
     this.updateActionsProperties();
+    this.actionContainer.allowResponsiveness();
   }
   protected getExpandCollapseAction(): IAction {
     const collapseIcon = "icon-collapsepanel-16x16";
@@ -399,7 +436,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
     this.updateActionVisibility("collapse", this.allowExpandCollapse);
     if (options.allowShowSettings === undefined) {
       const settingsVisibility = (options.allowEdit !== undefined) ? (operationsAllow && options.allowEdit) : this.creator.sidebar.flyoutMode;
-      this.updateActionVisibility("settings", settingsVisibility);
+      this.updateActionVisibility("settings", settingsVisibility && this.creator.removeSidebar !== true);
     } else {
       this.updateActionVisibility("settings", options.allowShowSettings);
     }
@@ -432,7 +469,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
       new Action({
         id: "duplicate",
         iconName: "icon-duplicate_16x16",
-        css: "svc-action-bar-item--right",
+        css: "svc-action-bar-item--right sv-action--duplicate",
         title: this.creator.getLocString("survey.duplicate"),
         visibleIndex: 10,
         iconSize: "auto",

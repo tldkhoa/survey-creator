@@ -1,7 +1,7 @@
 export let Version: string;
 Version = `${process.env.VERSION}`;
 
-//should be loaded before other styles for easier override 
+//should be loaded before other styles for easier override
 import "../utils/context-button.scss";
 
 export { enStrings } from "../localization/english";
@@ -15,6 +15,7 @@ export * from "../creator-base";
 export * from "../tabbed-menu";
 export * from "../creator-responsivity-manager";
 
+export * from "../dom-helper";
 export * from "../components/tabs/json-editor-ace";
 export * from "../components/tabs/json-editor-plugin";
 export * from "../components/tabs/json-editor-textarea";
@@ -90,6 +91,7 @@ export * from "../components/side-bar/side-bar-header-model";
 export * from "../components/side-bar/side-bar-page-model";
 export * from "../components/side-bar/tab-control-model";
 export * from "../components/switcher/switcher";
+export * from "../components/component-container/component-container";
 export * from "../utils/events";
 export * from "../utils/utils";
 export * from "../utils/html-element-utils";
@@ -106,14 +108,10 @@ export * from "../pages-controller";
 export * from "../creator-theme/creator-themes";
 export * from "../creator-theme/creator-theme-model-definition";
 export * from "../creator-theme/creator-theme-model";
-export * from "../presets/presets-base";
-export * from "../presets/presets";
-export * from "../presets/presets-properties";
-export * from "../presets/presets-tabs";
-export * from "../presets/presets-toolbox";
 export * from "../dragdrop-survey-elements";
 
 import "../components/search.scss";
+import "../components/component-container/component-container.scss";
 import "../components/property-panel/property-panel-item.scss";
 import "../components/property-panel/property-panel.scss";
 import "../components/tabbed-menu/tabbed-menu-item.scss";

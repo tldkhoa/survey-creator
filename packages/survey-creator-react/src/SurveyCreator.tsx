@@ -130,17 +130,10 @@ export class SurveyCreatorComponent extends SurveyElementBase<
   }
   renderActiveTab() {
     const creator: SurveyCreatorModel = this.props.creator;
-    for (var i = 0; i < creator.tabs.length; i++) {
-      if (creator.tabs[i].id === creator.activeTab) {
-        return this.renderCreatorTab(creator.tabs[i]);
-      }
-    }
-    return null;
+    return this.renderCreatorTab(creator.activeTabMenuItem);
   }
   renderCreatorTab(tab: ITabbedMenuItem) {
-    if (tab.visible === false) {
-      return null;
-    }
+    if (!tab) return null;
     const creator: SurveyCreatorModel = this.props.creator;
     const component = !!tab.renderTab
       ? tab.renderTab()
@@ -163,7 +156,7 @@ export class SurveyCreatorComponent extends SurveyElementBase<
     );
   }
   renderSidebar() {
-    if (!!this.creator.sidebar) {
+    if (!!this.creator.isSidebarVisible) {
       return ReactElementFactory.Instance.createElement("svc-side-bar", { model: this.creator.sidebar });
     } else {
       return null;
@@ -176,19 +169,8 @@ export class SurveyCreator extends SurveyCreatorModel {
     super(options, options2);
   }
   public render(target: string | HTMLElement) {
-    let node: HTMLElement = target as HTMLElement;
-    if (typeof target === "string") {
-      node = document.getElementById(target);
-    }
-    /* eslint-disable react/no-deprecated */
-    ReactDOM.unmountComponentAtNode(node);
-    ReactDOM.render(
-      <React.StrictMode>
-        <SurveyCreatorComponent creator={this} />
-      </React.StrictMode>,
-      node
-    );
-    /* eslint-enable react/no-deprecated */
+    // eslint-disable-next-line no-console
+    console.error("The render method is deprecated. Use SurveyCreatorComponent instead.");
   }
 
   //ISurveyCreator
@@ -213,7 +195,7 @@ export class SurveyCreator extends SurveyCreatorModel {
       <div key={key}>
         <span className={cssClasses.error.icon} aria-hidden="true" />
         <span className={cssClasses.error.item}>
-          <SurveyLocStringViewer locStr={error.locText} />
+          <SurveyLocStringViewer model={error.locText} />
         </span>
       </div>
     );

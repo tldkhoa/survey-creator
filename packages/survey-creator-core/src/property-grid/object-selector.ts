@@ -8,11 +8,12 @@ export class ObjectSelectorItem extends Action {
 
   constructor(
     id: number,
-    public data: Base,
+    data: Base,
     title: string,
     public level: number
   ) {
     super({ id: "sv_item_selector_" + id.toString(), title: title });
+    this.data = data;
   }
   public hasText(filteredTextInLow: string): boolean {
     if (!filteredTextInLow) return true;
@@ -155,9 +156,14 @@ export class ObjectSelectorModel extends Base {
         onSelectionChanged: (item: IAction) => { onClose(item.data); },
         allowSelection: true,
         cssClasses: listComponentCss,
-        selectedItem: selectedItem
+        selectedItem: selectedItem,
+        listRole: "menu",
+        listItemRole: "menuitemradio",
+        locOwner: this.creator
       });
-      this.listModelValue.setOnFilterStringChangedCallback((text: string) => { this.selector.filterByText(text); });
+      this.listModelValue.setOnFilterStringChangedCallback((text: string) => {
+        this.selector.filterByText(text);
+      });
     } else {
       this.listModelValue.setItems(this.selector.items);
       this.listModelValue.selectedItem = selectedItem;

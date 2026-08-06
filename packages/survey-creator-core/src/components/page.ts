@@ -1,4 +1,4 @@
-import { ActionContainer, classesToSelector, ComputedUpdater, CssClassBuilder, DragOrClickHelper, IAction, PageModel, property, QuestionRowModel, settings as SurveySettings } from "survey-core";
+import { ActionContainer, classesToSelector, ComputedUpdater, CssClassBuilder, DragOrClickHelper, IAction, PageModel, property, QuestionRowModel, SurveyModel, settings as SurveySettings } from "survey-core";
 import { SurveyCreatorModel } from "../creator-base";
 import { IPortableMouseEvent } from "../utils/events";
 import { SurveyElementActionContainer } from "./action-container-view-model";
@@ -17,9 +17,20 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
   @property() showPlaceholder: boolean;
   public questionTypeSelectorModel: any;
   private dragOrClickHelper: DragOrClickHelper;
-  @property({ defaultValue: "" }) currentAddQuestionType: string;
+  @property({ defaultValue: "" }) _currentAddQuestionType: string;
+  get currentAddQuestionType(): string {
+    return this._currentAddQuestionType;
+  }
+  set currentAddQuestionType(val: string) {
+    if (!this.creator || this.creator.rememberLastQuestionType) {
+      this._currentAddQuestionType = val;
+    }
+  }
 
-  private updateShowPlaceholder(visibleRows?: Array<QuestionRowModel>) {
+  @property({ defaultValue: false }) isVisibleInViewPort: boolean;
+  @property({ defaultValue: !settings.pageContentLazyRendering }) needRenderContent: boolean;
+
+  protected updateShowPlaceholder(visibleRows?: Array<QuestionRowModel>) {
     this.showPlaceholder = !this.isGhost && (visibleRows || this.page.visibleRows).length === 0;
   }
 
@@ -38,6 +49,12 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
   public dispose() {
     this.creator.onPropertyChanged.remove(this.creatorPropertyChanged);
     super.dispose();
+  }
+  protected onElementTypeRestrictionChanged(elType: string): void {
+    super.onElementTypeRestrictionChanged(elType);
+    if (this.currentAddQuestionType === elType) {
+      this.currentAddQuestionType = "";
+    }
   }
   protected updateActionVisibility(id: string, isVisible: boolean) {
     super.updateActionVisibility(id, !this.isGhost && isVisible);
@@ -68,6 +85,7 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
         (<any>surveyElement.locTitle).placeholder = () => { return surveyElement.isStartPage ? "pe.startPageTitlePlaceholder" : "pe.pageTitlePlaceholder"; };
         (<any>surveyElement.locDescription).placeholder = "pe.pageDescriptionPlaceholder";
       }
+      this.needRenderContent = this.isGhost || this.creator.pageEditMode !== "standard" || !surveyElement.survey || surveyElement.survey.pages.length <= 5;
     }
   }
 
@@ -86,10 +104,53 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
     }
   }
 
+  private visibilityObserver: IntersectionObserver;
+  public setRootElement(rootElement: HTMLElement) {
+    this.rootElement = rootElement;
+    this.visibilityObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          this.isVisibleInViewPort = true;
+          const el = this.element;
+          if ((!!el && !el.isDisposed && (!el.survey || !(el.survey as SurveyModel).isLazyRenderingSuspended)) && !this.needRenderContent) {
+            setTimeout(() => this.needRenderContent = true, 1);
+          }
+        } else {
+          this.isVisibleInViewPort = false;
+        }
+      });
+    },
+    { root: null, });
+    this.visibilityObserver.observe(this.rootElement);
+  }
+  public forceCheckVisibility() {
+    if (!!this.visibilityObserver && !!this.rootElement) {
+      this.visibilityObserver.unobserve(this.rootElement);
+      this.visibilityObserver.observe(this.rootElement);
+    }
+  }
+
+  public attachToUI(surveyElement: PageModel, rootElement?: HTMLElement) {
+    super.attachToUI(surveyElement, rootElement);
+    if (!!rootElement) {
+      this.setRootElement(rootElement);
+    }
+  }
+  public detachFromUI() {
+    this.isVisibleInViewPort = false;
+    if (!!this.visibilityObserver) {
+      this.visibilityObserver.unobserve(this.rootElement);
+      this.visibilityObserver.disconnect();
+      this.visibilityObserver = null;
+    }
+    super.detachFromUI();
+    this.needRenderContent = false;
+  }
+
   protected onElementSelectedChanged(isSelected: boolean) {
     super.onElementSelectedChanged(isSelected);
     this.isSelected = isSelected;
-    if (isSelected && this.creator.pageEditMode === "bypage") {
+    if (isSelected && this.creator.pageEditMode === "bypage" && this.surveyElement !== this.creator.selectedElement) {
       this.setSurveyElement(<PageModel>this.creator.selectedElement);
     }
     if (isSelected) {
@@ -112,6 +173,7 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
         target.updateActionsProperties();
         if (val && target.surveyElement) {
           target.addGhostPageSubsribes(target.surveyElement);
+          target.needRenderContent = true;
         }
       }
     },
@@ -199,7 +261,7 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
     if (selectCurrentPage) {
       this.creator.selectElement(currentPage);
     }
-  }
+  };
 
   addNewQuestion = (model: PageAdorner, event: IPortableMouseEvent, type?: string) => {
     const isGhost = this.isGhost;
@@ -207,15 +269,14 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
     this.creator.addNewQuestionInPage((type) => {
       this.addGhostPage(false);
       this.creator.survey.currentPage = this.page;
-    }, null, type || this.currentAddQuestionType || settings.designer.defaultAddQuestionType);
-  }
+    }, null, type || this.currentAddQuestionType || this.creator.defaultAddQuestionType);
+  };
   select(model: PageAdorner, event: IPortableMouseEvent) {
     if (!model.isGhost) {
       if (model.creator.pageEditMode !== "single") {
         model.creator.selectElement(model.page, undefined, false);
         this.onPageSelected();
-      }
-      else {
+      } else {
         model.creator.selectElement(model.creator.survey, undefined, false);
       }
     }
@@ -241,7 +302,7 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
       .append("svc-page__content--collapsed", (this.allowExpandCollapse || !!this.page["isGhost"]) && (this.renderedCollapsed || !!this.page["isGhost"]))
       .append("svc-page__content--animation-running", (this.allowExpandCollapse || !!this.page["isGhost"]) && (this.expandCollapseAnimationRunning))
       .append("svc-page__content--new", !!this.isGhost)
-      .append("svc-page__content--selected", !this.isGhost && !!this.creator.isElementSelected(this.page))
+      .append("svc-page__content--selected", !this.isGhost && !!this.isSelected)
       .append("svc-page__content--no-header", !this.isGhost && SurveySettings.designMode.showEmptyTitles === false)
       .toString();
 
@@ -258,7 +319,7 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
     if (options.name === "isMobileView" && this.isActionContainerCreated) {
       this.actionContainer.alwaysShrink = options.newValue;
     }
-  }
+  };
   public hoverStopper(event: MouseEvent, element: HTMLElement | any) {
     event["__svc_question_processed"] = true;
   }
@@ -323,7 +384,7 @@ export class PageAdorner extends SurveyElementAdornerBase<PageModel> {
     const isElementSelected = this.creator.selectedElement === element;
     this.dragDropHelper.startDragSurveyElement(event, element, isElementSelected);
     return true;
-  }
+  };
   get dropTargetName(): string {
     if (!this.isGhost && !!this.page) {
       return this.page.name;

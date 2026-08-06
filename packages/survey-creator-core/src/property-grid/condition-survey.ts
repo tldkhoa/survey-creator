@@ -1,9 +1,9 @@
 import {
   SurveyModel, Serializer, ConditionsParser, QuestionPanelDynamicModel, Operand, UnaryOperand, BinaryOperand, Variable, Const, ArrayOperand, ItemValue,
-  PanelModel, Helpers, Base, JsonObject, Question, QuestionCommentModel, FunctionFactory, QuestionDropdownModel
+  PanelModel, Helpers, Base, JsonObject, Question, QuestionCommentModel, FunctionFactory, QuestionDropdownModel, surveyLocalization
 } from "survey-core";
 import { ISurveyCreatorOptions, settings } from "../creator-settings";
-import { editorLocalization } from "../editorLocalization";
+import { editorLocalization, applyCreatorUiLocaleToPopup } from "../editorLocalization";
 import { SurveyHelper } from "../survey-helper";
 import { PropertyEditorSetupValue } from "./index";
 import { assignDefaultClasses, wrapTextByCurlyBraces } from "../utils/creator-utils";
@@ -74,8 +74,7 @@ export class SurveyConditionEditorItem extends ConditionEditorItem {
     if (val == "true" || val == "false") return val;
     if (this.isNumeric(val)) return val;
     if (val[0] == "[") return val.replace(/(?!^)(['])(?!$)/g, "\\$1");
-    if (!this.isQuote(val[0])) val = "'" + val;
-    if (!this.isQuote(val[val.length - 1])) val = val + "'";
+    if (!this.isQuote(val)) val = "'" + val + "'";
     return val.replace(/(?!^)(['"])(?!$)/g, "\\$1");
   }
   private isNumeric(val: any): boolean {
@@ -247,7 +246,7 @@ export class ConditionEditor extends PropertyEditorSetupValue {
   }
   public static isClassContains(qType: string, contains: Array<string>, notContains: Array<string>): boolean {
     let classInfo = Serializer.findClass(qType);
-    while (!!classInfo) {
+    while(!!classInfo) {
       if (contains.indexOf(classInfo.name) > -1) return true;
       if (notContains.indexOf(classInfo.name) > -1) return false;
       classInfo = !!classInfo.parentName ? Serializer.findClass(classInfo.parentName) : null;
@@ -273,10 +272,14 @@ export class ConditionEditor extends PropertyEditorSetupValue {
     super(options);
     this.surveyValue = survey;
     this.objectValue = object;
+    this.editSurvey.locale = survey.locale;
+    this.editSurvey.onPopupVisibleChanged.add((_, options) => {
+      applyCreatorUiLocaleToPopup(options.popup, this.options as any);
+    });
     this.panelValue = <QuestionPanelDynamicModel>(this.editSurvey.getQuestionByName("panel"));
     this.textEditorValue = <QuestionCommentModel>(this.editSurvey.getQuestionByName("textEditor"));
-    if (!!this.options.maxLogicItemsInCondition) {
-      this.panel.maxPanelCount = this.options.maxLogicItemsInCondition;
+    if (!!this.options.logicMaxItemsInCondition) {
+      this.panel.maxPanelCount = this.options.logicMaxItemsInCondition;
     }
     this.allConditionQuestions = this.createAllConditionQuestions();
     this.editSurvey.onValueChanged.add((sender, options) => {
@@ -292,7 +295,7 @@ export class ConditionEditor extends PropertyEditorSetupValue {
       if (this.panel.panelCount > 0)
         this.panel.panels[0].getQuestionByName("questionName").titleLocation = "left";
     });
-    this.editSurvey.onDynamicPanelItemValueChanged.add((sender, options) => {
+    this.editSurvey.onDynamicPanelValueChanged.add((sender, options) => {
       this.onPanelValueChanged(options.panel, options.name);
     });
     this.editSurvey.css = logicCss;
@@ -344,9 +347,8 @@ export class ConditionEditor extends PropertyEditorSetupValue {
               name: "conjunction",
               type: "dropdown",
               renderAs: "logicoperator",
-              searchEnabled: false,
               titleLocation: "hidden",
-              showOptionsCaption: false,
+              allowClear: false,
               visibleIf: "{panelIndex} > 0",
               choices: [
                 { value: "and", text: editorLocalization.getString("pe.and") },
@@ -359,7 +361,8 @@ export class ConditionEditor extends PropertyEditorSetupValue {
               renderAs: "logicoperator",
               title: editorLocalization.getString("pe.if"),
               titleLocation: "left",
-              showOptionsCaption: false,
+              placeholder: surveyLocalization.getString("placeholder", editorLocalization.locale),
+              allowClear: false,
               startWithNewLine: false,
               isRequired: true
             },
@@ -367,10 +370,9 @@ export class ConditionEditor extends PropertyEditorSetupValue {
               name: "operator",
               type: "dropdown",
               renderAs: "logicoperator",
-              searchEnabled: false,
               titleLocation: "hidden",
               startWithNewLine: false,
-              showOptionsCaption: false,
+              allowClear: false,
               isRequired: true,
               enableIf: "{panel.questionName} notempty"
             },
@@ -378,7 +380,6 @@ export class ConditionEditor extends PropertyEditorSetupValue {
               name: "removeAction",
               type: "linkvalue",
               titleLocation: "hidden",
-              showOptionsCaption: false,
               visible: false,
               startWithNewLine: false,
               showValueInLink: false,
@@ -683,13 +684,15 @@ export class ConditionEditor extends PropertyEditorSetupValue {
     if (questions.length > 0) {
       for (let i = 0; i < questions.length; i++) {
         const question = questions[i];
-        if (contextObject == question) continue;
+        if (contextObject === question && !this.isItemValueObject) continue;
         const context = contextObject ? contextObject : (!this.context || this.context === question);
         if (settings.logic.includeComplexQuestions && question.isContainer) {
           res.push({ question: question, name: question.name, text: question.title });
         }
         question.addConditionObjectsByContext(res, context);
       }
+      this.mergeSelectBasedQuestions(res);
+      this.removeEntriesByValueName(res);
     }
 
     const variableNames = this.survey.getVariableNames();
@@ -699,7 +702,7 @@ export class ConditionEditor extends PropertyEditorSetupValue {
     for (let i = 0; i < res.length; i++) {
       res[i].value = res[i].name;
       let question = !!res[i].question ? res[i].question : res[i];
-      if (!(this.options.useElementTitles || this.options.showTitlesInExpressions)) {
+      if (!this.options.useElementTitles) {
         let name = res[i].name;
         let valueName = question.valueName;
         if (!!valueName && name.indexOf(valueName) == 0) {
@@ -709,7 +712,10 @@ export class ConditionEditor extends PropertyEditorSetupValue {
         name = name.replace(unwrappedValueText, "");
         res[i].text = this.getConditionQuestionText(question, name);
       }
-      this.addConditionQuestionsHash[res[i].name] = question;
+      const hashKey = res[i].name;
+      if (!this.addConditionQuestionsHash[hashKey] || question.name === hashKey) {
+        this.addConditionQuestionsHash[hashKey] = question;
+      }
     }
 
     this.addValuesIntoConditionQuestions(variableNames, res);
@@ -719,7 +725,7 @@ export class ConditionEditor extends PropertyEditorSetupValue {
     return res;
   }
   private getContextObject(): Base {
-    if (this.object && this.object.isDescendantOf("itemvalue")) {
+    if (this.isItemValueObject) {
       const res: any = (<ItemValue>this.object).locOwner;
       if (!!res && res.getType) {
         if (!!res.locOwner && res.locOwner.isDescendantOf("matrixdropdowncolumn"))
@@ -728,6 +734,9 @@ export class ConditionEditor extends PropertyEditorSetupValue {
       }
     }
     return this.object;
+  }
+  private get isItemValueObject(): boolean {
+    return this.object && this.object.isDescendantOf("itemvalue");
   }
   private addValuesIntoConditionQuestions(values: Array<any>, res: Array<any>) {
     for (let i = 0; i < values.length; i++) {
@@ -748,6 +757,84 @@ export class ConditionEditor extends PropertyEditorSetupValue {
       }
       names.push(item.name);
     });
+  }
+  private mergeSelectBasedQuestions(res: Array<any>): void {
+    const selectBaseHash = {};
+    for (let i = 0; i < res.length; i++) {
+      if (res[i].context) continue;
+      const q: Question = res[i].question;
+      if (q.isDescendantOf("selectbase")) {
+        const valueName = q.getFilteredName();
+        let qs = selectBaseHash[valueName];
+        if (!selectBaseHash[valueName]) {
+          qs = [];
+          selectBaseHash[valueName] = qs;
+        }
+        if (qs.length === 0 || qs[0].getType() === q.getType()) {
+          qs.push(q);
+        }
+      }
+    }
+    for (const valueName in selectBaseHash) {
+      const qs = selectBaseHash[valueName];
+      if (qs.length < 2) continue;
+      this.replaceQuestions(res, qs);
+    }
+  }
+  private removeEntriesByValueName(res: Array<any>): void {
+    const nameHash: any = {};
+    for (let i = 0; i < res.length; i++) {
+      const q: Question = res[i].question;
+      if (q && !q.valueName) {
+        nameHash[res[i].name] = q;
+      }
+    }
+    for (let i = res.length - 1; i >= 0; i--) {
+      const q: Question = res[i].question;
+      const nameQuestion = nameHash[res[i].name];
+      if (q && !!q.valueName && !!nameQuestion && q.parentQuestion === nameQuestion.parentQuestion) {
+        res.splice(i, 1);
+      }
+    }
+  }
+  private replaceQuestions(res: Array<any>, arr: Array<Question>): void {
+    const json = arr[0].toJSON();
+    json.type = arr[0].getType();
+    if (!json.choices) {
+      json.choices = [];
+    }
+    for (let i = 1; i < arr.length; i++) {
+      this.mergeSelectBasedTwoQuestions(arr[0], arr[i], json);
+    }
+    const question = Serializer.createClass(json.type, json);
+    for (let i = 0; i < arr.length; i++) {
+      this.mergeChoices(question, arr[i]);
+    }
+    for (let i = res.length - 1; i >= 0; i--) {
+      const item = res[i];
+      const index = arr.indexOf(item.question);
+      if (index > 0) {
+        res.splice(i, 1);
+      } else if (index === 0) {
+        item.question = question;
+      }
+    }
+  }
+  private mergeSelectBasedTwoQuestions(q1: Question, q2: Question, json: any): void {
+    const js = q2.toJSON();
+    for (let key in js) {
+      if (Helpers.isValueEmpty(json[key])) {
+        json[key] = js[key];
+      }
+    }
+  }
+  private mergeChoices(q1: Question, q2: Question): void {
+    for (let i = 0; i < q2.choices.length; i++) {
+      const choice = q2.choices[i];
+      if (!ItemValue.getItemByValue(q1.choices, choice.value)) {
+        q1.choices.push(new ItemValue(choice.value, choice.text));
+      }
+    }
   }
   private calculatedValueQuestion: Question = null;
   private getCalculatedValueQuestion(): Question {
@@ -793,14 +880,21 @@ export class ConditionEditor extends PropertyEditorSetupValue {
     }
     if (this.canShowQuestionValue(panel)) {
       const title = newQuestion.title;
+      const question = this.getConditionQuestion(qName);
       newQuestion.name = "questionValue";
       newQuestion.visibleIf = "questionValueVisibleIf({panel.questionName}, {panel.operator})";
       newQuestion.title = title;
       newQuestion.description = "";
-      newQuestion.titleLocation = "top";
-      newQuestion.hasComment = false;
+      if (!!question && question === this.calculatedValueQuestion) {
+        newQuestion.titleLocation = "hidden";
+        if (!!newQuestion.getPropertyByName("placeholder")) {
+          newQuestion.placeholder = editorLocalization.getString("ed.lg.calculatedValuePlaceholder");
+        }
+      } else {
+        newQuestion.titleLocation = "top";
+      }
+      newQuestion.showCommentArea = false;
       if (newQuestion.showOtherItem) {
-        const question = this.getConditionQuestion(qName);
         if (question && question.getStoreOthersAsComment && question.getStoreOthersAsComment()) {
           const other = newQuestion.otherItem;
           newQuestion.choices.push(new ItemValue(other.value, other.title));
@@ -836,7 +930,12 @@ export class ConditionEditor extends PropertyEditorSetupValue {
     return false;
   }
   private getConditionQuestion(name: string): Question {
-    return <Question>this.addConditionQuestionsHash[name];
+    const question = <Question>this.addConditionQuestionsHash[name];
+    if (question && question.name !== name) {
+      const directQuestion = <Question>this.survey.getQuestionByName(name);
+      if (directQuestion) return directQuestion;
+    }
+    return question;
   }
   private getQuestionConditionJson(questionName: string, operator?: string): any {
     let path = "";
@@ -866,7 +965,7 @@ export class ConditionEditor extends PropertyEditorSetupValue {
     if (json.type == "expression") {
       json.type = "text";
     }
-    if (operator == "anyof") {
+    if (operator == "anyof" || operator == "noneof") {
       if (!ConditionEditor.isClassContains(json.type, ["checkbox"], [])) {
         json.type = "checkbox";
       }
@@ -983,6 +1082,9 @@ export class ConditionEditor extends PropertyEditorSetupValue {
       assignDefaultClasses(cssClasses, question.getType());
       cssClasses.mainRoot += " svc-logic-question-value sd-element--with-frame";
       cssClasses.error.root = "svc-logic-operator__error";
+      if (question.getType() == "boolean" || question.getType() == "rating") {
+        cssClasses.root = (cssClasses.root as string).replace("sd-scrollable-container", "");
+      }
     }
     if (question.name === "panel") {
       cssClasses.root += " svc-logic-paneldynamic";
@@ -995,7 +1097,7 @@ export class ConditionEditor extends PropertyEditorSetupValue {
   }
   private onValueChanged(options: any) {
     if (options.question.name === "panel" && options.value.length > 0) {
-      const maxLogicItems = this.options.maxLogicItemsInCondition > 0 ? this.options.maxLogicItemsInCondition : 100;
+      const maxLogicItems = this.options.logicMaxItemsInCondition > 0 ? this.options.logicMaxItemsInCondition : 100;
       options.question.maxPanelCount = options.value.length === 1 && !options.value[0].questionName ? 1 : maxLogicItems;
       this.panel.panels.forEach(panel => {
         panel.getQuestionByName("removeAction").visible = options.value.length !== 1;

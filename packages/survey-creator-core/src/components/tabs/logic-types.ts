@@ -41,6 +41,7 @@ export interface ISurveyLogicType {
   getSelectorChoices?: (survey: SurveyModel, context: Question) => Array<SurveyElement<any>>;
   supportContext?: (question: Base) => boolean;
   getParentElement?(element: Base): Base;
+  remove?: (element: Base) => void;
 }
 
 export class SurveyLogicType {
@@ -71,11 +72,11 @@ export class SurveyLogicType {
     }
   }
   public hasNeededTypes(types: Array<string>): boolean {
-    if(types.indexOf(this.baseClass) < 0) return false;
+    if (types.indexOf(this.baseClass) < 0) return false;
     const inCls = this.logicType.incorrectClasses;
-    if(Array.isArray(inCls)) {
-      for(let i = 0; i < inCls.length; i ++) {
-        if(types.indexOf(inCls[i]) > -1) return false;
+    if (Array.isArray(inCls)) {
+      for (let i = 0; i < inCls.length; i++) {
+        if (types.indexOf(inCls[i]) > -1) return false;
       }
     }
     return true;
@@ -104,7 +105,7 @@ export class SurveyLogicType {
     return true;
   }
   public get showTitlesInExpression(): boolean {
-    return !!this.options && (this.options.useElementTitles || this.options.showTitlesInExpressions);
+    return !!this.options && this.options.useElementTitles;
   }
   public createNewObj(srcObj: Base): Base {
     const obj = <Base>Serializer.createClass(this.baseClass);
@@ -117,7 +118,7 @@ export class SurveyLogicType {
       (<any>obj).setOwner(this.survey);
     }
     //Do not fire notification about changes to our creator.survey model
-    if(obj instanceof ItemValue || obj instanceof SurveyTrigger) {
+    if (obj instanceof ItemValue || obj instanceof SurveyTrigger) {
       obj["isGhost"] = true;
     }
     return obj;
@@ -182,6 +183,10 @@ export class SurveyLogicType {
     }
     return str;
   }
+  public remove(el: Base): void {
+    const f = this.logicType.remove;
+    f && f(el);
+  }
   private getElementDisplayName(element: Base): string {
     if (!element) return "";
     let res = "";
@@ -202,6 +207,13 @@ export class SurveyLogicType {
   public formatElName(name: string): string {
     const el = this.getElementByName(name);
     return this.getElementDisplayName(el);
+  }
+  public formatValue(questionName: string, value: any): any {
+    if (!this.showTitlesInExpression || !this.survey) return value;
+    const question = <Question>this.survey.getQuestionByName(questionName);
+    if (!question) return value;
+    const displayValue = question.getDisplayValue(true, value);
+    return displayValue !== undefined && displayValue !== null ? displayValue : value;
   }
   public formatExpression(expression: string): string {
     return SurveyLogicType.expressionToDisplayText(
@@ -229,6 +241,12 @@ function hasMatrixColumns(survey: SurveyModel): boolean {
   }
   return false;
 }
+function removeElement(items: Array<any>, element: any): void {
+  const index = items.indexOf(element);
+  if (index > -1) {
+    items.splice(index, 1);
+  }
+}
 
 export class SurveyLogicTypes {
   public static baseTypes = {
@@ -246,7 +264,7 @@ export class SurveyLogicTypes {
       },
       supportContext(context: Base): boolean {
         return Array.isArray(context["templateElements"]) ||
-        (Array.isArray(context["detailElements"]) && context["detailElements"].length > 0);
+          (Array.isArray(context["detailElements"]) && context["detailElements"].length > 0);
       },
       getParentElement(element: Base): Base {
         return !!element ? (<Question>element).parentQuestion : null;
@@ -254,9 +272,9 @@ export class SurveyLogicTypes {
       getSelectorChoices(survey: SurveyModel, context: Question): Array<SurveyElement<any>> {
         const res = new Array<SurveyElement<any>>();
         const questions = survey.getAllQuestions();
-        const addElement = function(el: any) {
+        const addElement = function (el: any) {
           res.push(el);
-          if(el.isPanel) {
+          if (el.isPanel) {
             el.elements.forEach(child => addElement(child));
           }
         };
@@ -380,12 +398,21 @@ export class SurveyLogicTypes {
       propertyName: "setValueIf",
       getDisplayText: (element: Base, formatStr: string, lt: SurveyLogicType): string => {
         return getDisplayTextForSetValueIf(element, formatStr, lt);
+      },
+      remove: (element: Base) => {
+        (<any>element).setValueExpression = "";
       }
     },
     {
       name: "question_setValueExpression",
       baseClass: "question",
       propertyName: "setValueExpression",
+      showInUI: false,
+    },
+    {
+      name: "question_defaultValueExpression",
+      baseClass: "question",
+      propertyName: "defaultValueExpression",
       showInUI: false,
     },
     {
@@ -453,12 +480,12 @@ export class SurveyLogicTypes {
         formatStr: string,
         lt: SurveyLogicType
       ): string {
-        if(Helpers.isValueEmpty(element["setValue"])) {
+        if (Helpers.isValueEmpty(element["setValue"])) {
           formatStr = getLogicString("trigger_setvalueEmptyText");
         }
         return formatStr["format"](
           lt.formatElName(element["setToName"]),
-          element["setValue"]
+          lt.formatValue(element["setToName"], element["setValue"])
         );
       },
     },
@@ -516,6 +543,12 @@ export class SurveyLogicTypes {
       getCollection: (survey: SurveyModel): Array<Base> => {
         return survey.completedHtmlOnCondition;
       },
+      remove: (element: Base): void => {
+        const survey: any = element.getSurvey();
+        if (!!survey) {
+          removeElement(survey.completedHtmlOnCondition, element);
+        }
+      }
     },
     {
       name: "trigger_runExpression_Expression",
@@ -582,7 +615,7 @@ export class SurveyLogicTypes {
 function getDisplayTextForSetValueIf(element: Base, formatStr: string, lt: SurveyLogicType): string {
   const name = lt.formatElName(element["name"]);
   let exp = element["setValueExpression"];
-  if(!exp) {
+  if (!exp) {
     return getLogicString("trigger_setvalueEmptyText")["format"](name);
   }
   return formatStr["format"](name, exp);

@@ -12,16 +12,13 @@
   </div>
 </template>
 <script lang="ts" setup>
-import { SvComponent, useBase, useComputedArray } from "survey-vue3-ui";
+import { SvComponent, useBase } from "survey-vue3-ui";
 import type { ListModel } from "survey-core";
 import type { CreatorBase } from "survey-creator-core";
-import {
-  computed
-} from "vue";
+
 const props = defineProps<{
   model: ListModel;
   creator: CreatorBase;
 }>();
-const renderedActions = useComputedArray(() => props.model.renderedActions);
 useBase(() => props.model);
 </script>

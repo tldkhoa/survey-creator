@@ -136,7 +136,7 @@ test("JsonEditor & fixError action with object to array", () => {
   const editor = new TextareaJsonEditorModel(creator);
   editor.text = JSON.stringify({
     pages: [{
-      questions: {
+      elements: {
         type: "text",
         name: "q1",
       }
@@ -150,10 +150,74 @@ test("JsonEditor & fixError action with object to array", () => {
   expect(editor.hasErrors).toBeFalsy();
   expect(JSON.parse(editor.text)).toEqual({
     pages: [{
-      questions: [
+      elements: [
         {
           type: "text",
           name: "q1",
+        }
+      ]
+    }]
+  });
+});
+test("JsonEditor & fixError action incorrect properties value, Issue#7335", () => {
+  const creator = new CreatorTester({
+    validateJsonPropertyValues: true
+  });
+  const editor = new TextareaJsonEditorModel(creator);
+  editor.text = JSON.stringify({
+    pages: [{
+      elements: [{
+        type: "text",
+        name: "q1",
+        clearIfInvisible: "sss"
+      }]
+    }]
+  }, null, 3);
+  editor.processErrors(editor.text);
+  expect(editor.hasErrors).toBeTruthy();
+  expect(editor.errorList.actions).toHaveLength(1);
+  expect(editor.errorList.actions[0].data.showFixButton).toBeTruthy();
+  editor.errorList.actions[0].data.fixError();
+  expect(editor.hasErrors).toBeFalsy();
+  expect(JSON.parse(editor.text)).toEqual({
+    pages: [{
+      elements: [
+        {
+          type: "text",
+          name: "q1",
+          clearIfInvisible: "default"
+        }
+      ]
+    }]
+  });
+});
+test("JsonEditor & fixError better fix suggestions, Issue#7417", () => {
+  const creator = new CreatorTester({
+    validateJsonPropertyValues: true
+  });
+  const editor = new TextareaJsonEditorModel(creator);
+  editor.text = JSON.stringify({
+    pages: [{
+      elements: [{
+        type: "text",
+        name: "q1",
+        clearIfInvisible: "cOmPlEtE"
+      }]
+    }]
+  }, null, 3);
+  editor.processErrors(editor.text);
+  expect(editor.hasErrors).toBeTruthy();
+  expect(editor.errorList.actions).toHaveLength(1);
+  expect(editor.errorList.actions[0].data.showFixButton).toBeTruthy();
+  editor.errorList.actions[0].data.fixError();
+  expect(editor.hasErrors).toBeFalsy();
+  expect(JSON.parse(editor.text)).toEqual({
+    pages: [{
+      elements: [
+        {
+          type: "text",
+          name: "q1",
+          clearIfInvisible: "onComplete"
         }
       ]
     }]
@@ -209,7 +273,7 @@ test("import json from file", (done) => {
   const editorPlugin: TabJsonEditorTextareaPlugin = <TabJsonEditorTextareaPlugin>creator.getPlugin("json");
   editorPlugin.activate();
 
-  const data = JSON.stringify({ questions: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] } as any, null, 4);
+  const data = JSON.stringify({ elements: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] } as any, null, 4);
   const blob = new Blob([data], { type: "application/json" });
   expect(editorPlugin.model.isJSONChanged).toBeFalsy();
   editorPlugin.importFromFile(blob as any, () => {
@@ -220,7 +284,7 @@ test("import json from file", (done) => {
 });
 test("export json to file", (done): any => {
   const creator: CreatorTester = new CreatorTester();
-  creator.JSON = { questions: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] };
   const editorPlugin: TabJsonEditorTextareaPlugin = <TabJsonEditorTextareaPlugin>creator.getPlugin("json");
   editorPlugin.activate();
 
@@ -263,4 +327,86 @@ test("We should have one SurveyTextWorker.fromJSON/toJSON", () => {
   creator.activeTab = "designer";
   expect(counter).toBe(1);
   SurveyTextWorker.onProcessJson = undefined;
+});
+test("JsonEditor & duplicated errors in matrices columns", () => {
+  const creator = new CreatorTester();
+  const editor = new TextareaJsonEditorModel(creator);
+  editor.text = JSON.stringify({
+    elements: [
+      {
+        type: "matrixdynamic",
+        name: "q1",
+        columns: [
+          { name: "col1" },
+        ]
+      },
+      {
+        type: "matrixdynamic",
+        name: "q2",
+        columns: [
+          { name: "col1" },
+        ]
+      }
+    ]
+  }, null, 3);
+  editor.processErrors(editor.text);
+  expect(editor.hasErrors).toBeFalsy();
+  expect(editor.errorList.actions).toHaveLength(0);
+
+  editor.text = JSON.stringify({
+    elements: [
+      {
+        type: "matrixdynamic",
+        name: "q1",
+        columns: [
+          { name: "col1" },
+          { name: "col1" }
+        ]
+      }
+    ]
+  }, null, 3);
+  editor.processErrors(editor.text);
+  expect(editor.hasErrors).toBeTruthy();
+  expect(editor.errorList.actions).toHaveLength(1);
+});
+test("JsonEditor & duplicated errors in multiple text items, Bug#7398", () => {
+  const creator = new CreatorTester();
+  const editor = new TextareaJsonEditorModel(creator);
+  editor.text = JSON.stringify({
+    elements: [
+      {
+        type: "multipletext",
+        name: "q1",
+        items: [
+          { name: "col1" },
+        ]
+      },
+      {
+        type: "multipletext",
+        name: "q2",
+        items: [
+          { name: "col1" },
+        ]
+      }
+    ]
+  }, null, 3);
+  editor.processErrors(editor.text);
+  expect(editor.hasErrors).toBeFalsy();
+  expect(editor.errorList.actions).toHaveLength(0);
+
+  editor.text = JSON.stringify({
+    elements: [
+      {
+        type: "multipletext",
+        name: "q1",
+        items: [
+          { name: "col1" },
+          { name: "col1" }
+        ]
+      }
+    ]
+  }, null, 3);
+  editor.processErrors(editor.text);
+  expect(editor.hasErrors).toBeTruthy();
+  expect(editor.errorList.actions).toHaveLength(1);
 });

@@ -16,11 +16,13 @@ export * from "../../src/property-grid/theme-settings";
 export * from "../../src/property-grid/header-settings";
 import { registerSurveyTheme } from "../../src/components/tabs/theme-model";
 import SurveyThemes from "survey-core/themes";
+export * from "../../src/localization/french";
+
 registerSurveyTheme(SurveyThemes);
 
 test("Theme builder initialization", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const themeEditor = themePlugin.propertyGrid.survey;
@@ -43,7 +45,7 @@ test("Theme builder initialization", (): any => {
 
 test("Theme builder: composite question font", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const themeModel = themePlugin.themeModel as ThemeModel;
@@ -73,7 +75,7 @@ test("Theme builder: composite question font", (): any => {
 
 test("Theme builder: composite question backgroundcornerradius", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const themeModel = themePlugin.themeModel as ThemeModel;
@@ -94,7 +96,7 @@ test("Theme builder: composite question backgroundcornerradius", (): any => {
 
 test("Check shadow settings editor", () => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   creator.activeTab = "theme";
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   const themeModel = themePlugin.themeModel as ThemeModel;
@@ -195,7 +197,7 @@ test("Check all file edit questions has onChooseFiles callback", (): any => {
 
 test("Theme builder: restore questionTitle switch tabs", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   creator.activeTab = "theme";
   let questionTitleFontSettings = themePlugin.propertyGrid.survey.findQuestionByName("questionTitle") as QuestionCompositeModel;
@@ -224,7 +226,7 @@ test("Theme builder: restore questionTitle switch tabs", (): any => {
 test("Desktop mode: add advanced mode switcher", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "accordion";
-  creator.JSON = { logo: "Logo", pages: [{ questions: [{ type: "text", name: "q1" }] }] };
+  creator.JSON = { logo: "Logo", pages: [{ elements: [{ type: "text", name: "q1" }] }] };
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
@@ -244,7 +246,7 @@ test("Desktop mode: add advanced mode switcher", (): any => {
 test("Mobile mode: hide advanced settings in property grid", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "accordion";
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   creator.isMobileView = true;
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
@@ -265,7 +267,7 @@ test("Mobile mode: hide advanced settings in property grid", (): any => {
 test("Mobile mode: hide advanced settings (property grid buttons)", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
 
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   creator.isMobileView = true;
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
@@ -279,7 +281,7 @@ test("Mobile mode: hide advanced settings (property grid buttons)", (): any => {
 test("Change advancedModeSwitcher visibility", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "accordion";
-  creator.JSON = { logo: "Logo", pages: [{ questions: [{ type: "text", name: "q1" }] }] };
+  creator.JSON = { logo: "Logo", pages: [{ elements: [{ type: "text", name: "q1" }] }] };
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
@@ -298,11 +300,11 @@ test("Change advancedModeSwitcher visibility", (): any => {
 test("advancedModeSwitcher state after switch tabs", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "accordion";
-  creator.JSON = { logo: "Logo", pages: [{ questions: [{ type: "text", name: "q1" }] }] };
+  creator.JSON = { logo: "Logo", pages: [{ elements: [{ type: "text", name: "q1" }] }] };
 
   creator.activeTab = "theme";
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  const propertyGridSurvey = themePlugin.propertyGrid.survey;
+  let propertyGridSurvey = themePlugin.propertyGrid.survey;
   const propertyGridGroups = propertyGridSurvey.pages[0].elements;
   expect(propertyGridGroups.length).toBe(4);
   const actions = (propertyGridGroups[3] as any as SurveyElement).getTitleActions();
@@ -317,22 +319,23 @@ test("advancedModeSwitcher state after switch tabs", (): any => {
   creator.activeTab = "designer";
   creator.activeTab = "theme";
   expect(actions[0].checked).toBeTruthy();
+  propertyGridSurvey = themePlugin.propertyGrid.survey;
   expect(propertyGridSurvey.getQuestionByName("advancedMode").value).toBeTruthy();
 });
 
 test("advancedModeSwitcher state after switch tabs (property grid buttons)", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { logo: "Logo", pages: [{ questions: [{ type: "text", name: "q1" }] }] };
+  creator.JSON = { logo: "Logo", pages: [{ elements: [{ type: "text", name: "q1" }] }] };
 
   creator.activeTab = "theme";
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  const propertyGridSurvey = themePlugin.propertyGrid.survey;
-  const advancedModeQuestion = propertyGridSurvey.getQuestionByName("advancedMode");
+  let advancedModeQuestion = themePlugin.propertyGrid.survey.getQuestionByName("advancedMode");
   expect(advancedModeQuestion.value).toBeFalsy();
 
   advancedModeQuestion.value = true;
   creator.activeTab = "designer";
   creator.activeTab = "theme";
+  advancedModeQuestion = themePlugin.propertyGrid.survey.getQuestionByName("advancedMode");
   expect(advancedModeQuestion.value).toBeTruthy();
 });
 
@@ -365,7 +368,7 @@ test("onAllowModifyTheme events + use creator.readOnly", (): any => {
 
 test("Add theme before activate", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
 
   const themes: string[] = [].concat(PredefinedThemes);
@@ -387,7 +390,7 @@ test("Add theme before activate", (): any => {
 
 test("Change available themes after activate", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -408,7 +411,7 @@ test("Change available themes after activate", (): any => {
 
 test("Disable/hide properties in theme property grid", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -480,7 +483,7 @@ test("disable irrelevant settings", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "accordion";
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   themePlugin.activate();
   let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -537,7 +540,7 @@ test("disable page settings if single page mode", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "accordion";
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   themePlugin.activate();
   let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -595,7 +598,7 @@ test("disable page settings if single page mode", (): any => {
 test("disable irrelevant settings (property grid buttons)", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   themePlugin.activate();
   let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -651,7 +654,7 @@ test("disable irrelevant settings (property grid buttons)", (): any => {
 test("disable page settings if single page mode (property grid buttons)", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   themePlugin.activate();
   let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -718,7 +721,7 @@ test("Check Theme builder's custom questions respect creator locale", (): any =>
   };
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.locale = "test";
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -731,7 +734,7 @@ test("Check Theme builder's custom questions respect creator locale", (): any =>
 
 test("Disable/enable colorPalette property for custom theme variations in theme property grid", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -778,7 +781,7 @@ test("Disable/enable colorPalette property for custom theme variations in theme 
 
 test("Disable/enable themeMode property for custom theme variations in theme property grid", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
   const propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -826,7 +829,7 @@ test("Disable/enable themeMode property for custom theme variations in theme pro
 test("headerViewContainer init state", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  creator.JSON = { headerView: "advanced", questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { headerView: "advanced", elements: [{ type: "text", name: "q1" }] };
 
   themePlugin.activate();
   const groupHeader = themePlugin.propertyGrid.survey.pages[1];
@@ -874,7 +877,7 @@ test("headerViewContainer init state", (): any => {
 
 test("set headerViewContainer basic", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
@@ -909,7 +912,7 @@ test("set headerViewContainer basic", (): any => {
 
 test("set headerViewContainer basic restore", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { logoPosition: "right", questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { logoPosition: "right", elements: [{ type: "text", name: "q1" }] };
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
 
@@ -920,7 +923,7 @@ test("set headerViewContainer basic restore", (): any => {
 
 test("set headerViewContainer advanced", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
@@ -999,7 +1002,7 @@ test("set headerViewContainer advanced", (): any => {
 
 test("restore basic headerViewContainer values", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   creator.theme = {
     "cssVariables": {
       "--sjs-corner-radius": "20px",
@@ -1086,7 +1089,7 @@ test("restore basic headerViewContainer values", (): any => {
 
 test("restore advanced headerViewContainer values", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   creator.theme = {
     "cssVariables": {
       "--sjs-corner-radius": "20px",
@@ -1176,7 +1179,7 @@ test("Check accordion property grid categories", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "accordion";
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   themePlugin.activate();
   let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -1195,7 +1198,7 @@ test("Check buttons property grid categories", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
   creator.propertyGridNavigationMode = "buttons";
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-  creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
   themePlugin.activate();
   let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -1204,6 +1207,40 @@ test("Check buttons property grid categories", (): any => {
   const categoriesNames = categories.map(pe => pe.name);
   expect(categoriesNames).toStrictEqual(categoriesTrueOrder);
   expect(propertyGridSurvey.currentPage.name).toBe("general");
+});
+
+test("Updates tab actions and sidebar header title by search manager", (): any => {
+  const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
+  creator.propertyGridNavigationMode = "buttons";
+  const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
+
+  themePlugin.activate();
+  const propertyGridSurvey = themePlugin.propertyGrid.survey;
+  const pgTabs = themePlugin["tabControlModel"].topToolbar.actions;
+  const generalTab = pgTabs.find(t => t.id === "general");
+  const headerTab = pgTabs.find(t => t.id === "header");
+  const backgroundTab = pgTabs.find(t => t.id === "background");
+
+  expect(propertyGridSurvey.currentPage.name).toBe("general");
+  expect(generalTab?.active).toBe(true);
+  expect(creator.sidebar.header.title).toBe(propertyGridSurvey.currentPage.title);
+
+  const headerPage = propertyGridSurvey.getPageByName("header");
+  propertyGridSurvey.currentPage = headerPage;
+
+  expect(propertyGridSurvey.currentPage.name).toBe("header");
+  expect(generalTab?.active).toBe(false);
+  expect(headerTab?.active).toBe(true);
+  expect(creator.sidebar.header.title).toBe(headerPage.title);
+
+  const backgroundPage = propertyGridSurvey.getPageByName("background");
+  propertyGridSurvey.currentPage = backgroundPage;
+
+  expect(propertyGridSurvey.currentPage.name).toBe("background");
+  expect(headerTab?.active).toBe(false);
+  expect(backgroundTab?.active).toBe(true);
+  expect(creator.sidebar.header.title).toBe(backgroundPage.title);
 });
 
 test("Check subcategory order", (): any => {
@@ -1225,7 +1262,7 @@ test("Check subcategory order", (): any => {
     const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
     creator.propertyGridNavigationMode = "accordion";
     const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-    creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+    creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
     themePlugin.activate();
     let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -1258,7 +1295,7 @@ test("Check subcategory order (property grid buttons)", (): any => {
 
     const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
     const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
-    creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+    creator.JSON = { elements: [{ type: "text", name: "q1" }] };
 
     themePlugin.activate();
     let propertyGridSurvey = themePlugin.propertyGrid.survey;
@@ -1275,7 +1312,7 @@ test("Check subcategory order (property grid buttons)", (): any => {
 
 test("header survey title font color changed", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { title: "Survey Title", questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { title: "Survey Title", elements: [{ type: "text", name: "q1" }] };
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
@@ -1317,7 +1354,7 @@ test("header survey title font color changed", (): any => {
 
 test("header editable after theme changed", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { title: "Survey Title", headerView: "advanced", questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { title: "Survey Title", headerView: "advanced", elements: [{ type: "text", name: "q1" }] };
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
@@ -1335,20 +1372,26 @@ test("header editable after theme changed", (): any => {
 
 test("advanced header disable inheritWidthFrom and reset it to 'container' if showTOC is true", (): any => {
   const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-  creator.JSON = { title: "Survey Title", headerView: "advanced", questions: [{ type: "text", name: "q1" }] };
+  creator.JSON = { title: "Survey Title", headerView: "advanced", elements: [{ type: "text", name: "q1" }] };
 
   const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
   themePlugin.activate();
-  const groupHeader = themePlugin.propertyGrid.survey.pages[1];
-  const headerViewContainer = groupHeader.elements[0].contentPanel;
-  const inheritWidthFromQuestion = headerViewContainer.getElementByName("inheritWidthFrom");
-
+  let groupHeader: any = undefined;
+  let headerViewContainer: any = undefined;
+  let inheritWidthFromQuestion: any = undefined;
+  function updateHeaderViewContainer() {
+    groupHeader = themePlugin.propertyGrid.survey.pages[1];
+    headerViewContainer = groupHeader.elements[0].contentPanel;
+    inheritWidthFromQuestion = headerViewContainer.getElementByName("inheritWidthFrom");
+  }
+  updateHeaderViewContainer();
   expect(inheritWidthFromQuestion.isVisible).toBe(true);
   expect(inheritWidthFromQuestion.value).toBe("survey");
 
   themePlugin.deactivate();
   creator.survey.showTOC = true;
   themePlugin.activate();
+  updateHeaderViewContainer();
   expect(headerViewContainer.getElementByName("headerView").value).toBe("advanced");
   expect(inheritWidthFromQuestion.value).toBe("container");
   expect(inheritWidthFromQuestion.isVisible).toBe(false);
@@ -1356,9 +1399,33 @@ test("advanced header disable inheritWidthFrom and reset it to 'container' if sh
   themePlugin.deactivate();
   creator.survey.showTOC = false;
   themePlugin.activate();
+  updateHeaderViewContainer();
   expect(headerViewContainer.getElementByName("headerView").value).toBe("advanced");
   expect(inheritWidthFromQuestion.value).toBe("container");
   expect(inheritWidthFromQuestion.isVisible).toBe(true);
+});
+test("header background image/backgroundImageFit/backgroundImageOpacity, Bug#7124", (): any => {
+  const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
+  creator.JSON = { title: "Survey Title", headerView: "advanced", elements: [{ type: "text", name: "q1" }] };
+
+  const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
+  themePlugin.activate();
+  const groupHeader = themePlugin.propertyGrid.survey.pages[1];
+  const headerViewContainer = groupHeader.elements[0].contentPanel;
+  const backgroundImage = headerViewContainer.getQuestionByName("backgroundImage");
+  const backgroundImageFit = headerViewContainer.getQuestionByName("backgroundImageFit");
+  const backgroundImageOpacity = headerViewContainer.getQuestionByName("backgroundImageOpacity");
+  expect(backgroundImage.isEmpty()).toBeTruthy();
+  expect(backgroundImageFit.readOnly).toBeTruthy();
+  expect(backgroundImageOpacity.readOnly).toBeTruthy();
+  expect(backgroundImageFit.enableIf).toBeTruthy();
+  expect(backgroundImageOpacity.enableIf).toBeTruthy();
+  backgroundImage.value = "url('image.jpg')";
+  expect(backgroundImageFit.readOnly).toBeFalsy();
+  expect(backgroundImageOpacity.readOnly).toBeFalsy();
+  backgroundImage.clearValue();
+  expect(backgroundImageFit.readOnly).toBeTruthy();
+  expect(backgroundImageOpacity.readOnly).toBeTruthy();
 });
 
 test("Theme builder: set custom font", (): any => {
@@ -1367,7 +1434,7 @@ test("Theme builder: set custom font", (): any => {
   DefaultFonts.push(customFont);
   try {
     const creator: CreatorTester = new CreatorTester({ showThemeTab: true });
-    creator.JSON = { questions: [{ type: "text", name: "q1" }] };
+    creator.JSON = { elements: [{ type: "text", name: "q1" }] };
     const themePlugin: ThemeTabPlugin = <ThemeTabPlugin>creator.getPlugin("theme");
     themePlugin.activate();
     const questionGeneralFont = themePlugin.propertyGrid.survey.findQuestionByName("--sjs-font-family") as QuestionDropdownModel;
@@ -1381,3 +1448,13 @@ test("Theme builder: set custom font", (): any => {
     expect(DefaultFonts.length).toEqual(10);
   }
 });
+test("creator theme & theme property grids & creator.locale, bug#7130", () => {
+  const creator = new CreatorTester({ showThemeTab: true });
+  creator.activeTab = "theme";
+  const themePlugin = <ThemeTabPlugin>creator.getPlugin("theme");
+  expect(themePlugin.propertyGrid.survey.getQuestionByName("themeName").title).toBe("Theme");
+  creator.locale = "fr";
+  expect(themePlugin.propertyGrid.survey.getQuestionByName("themeName").title).toBe("Thème"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  creator.locale = "en";
+});
+

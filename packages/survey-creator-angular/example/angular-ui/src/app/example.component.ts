@@ -4,7 +4,6 @@ import { SurveyCreatorModel } from "survey-creator-core";
 import * as Survey from "survey-core";
 import "survey-core/survey.i18n";
 import "survey-creator-core/survey-creator-core.i18n";
-
 const json = {
   "logoPosition": "right",
   "completedHtml": "<h3>Thank you for your feedback.</h3><h5>Your thoughts and ideas will help us to create a great product!</h5>",
@@ -52,7 +51,7 @@ const json = {
             "User Interface",
             "Complete Functionality"
           ],
-          "hasOther": true,
+          "showOtherItem": true,
           "otherText": "Other feature:",
           "colCount": 2
         },

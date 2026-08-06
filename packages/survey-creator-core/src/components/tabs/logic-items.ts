@@ -9,13 +9,13 @@ import {
   Question,
   ItemValue,
   MatrixDropdownColumn,
-  Helpers
+  Helpers,
+  settings as surveyLibSettings
 } from "survey-core";
 import { editorLocalization } from "../../editorLocalization";
 import { ExpressionRemoveVariable } from "../../expressionToDisplayText";
 import { updateLogicExpression } from "./logic-expression";
 import { SurveyLogicType, getLogicString } from "./logic-types";
-import { settings } from "../../creator-settings";
 import { wrapTextByCurlyBraces } from "../../utils/creator-utils";
 import { SurveyHelper } from "../../survey-helper";
 
@@ -35,7 +35,7 @@ export class SurveyLogicAction {
     return this.elementValue;
   }
   public get parentElement(): Base {
-    if(!this.element || !this.logicType) return null;
+    if (!this.element || !this.logicType) return null;
     return this.logicType.getParentElement(this.element);
   }
   public get survey(): SurveyModel {
@@ -45,11 +45,9 @@ export class SurveyLogicAction {
     if (!!this.element && !!this.logicType) {
       this.element[this.logicType.propertyName] = expression;
       if (!expression) {
-        if(Serializer.isDescendantOf(this.element.getType(), "surveytrigger")) {
+        this.logicType.remove(this.element);
+        if (Serializer.isDescendantOf(this.element.getType(), "surveytrigger")) {
           this.removeElement(this.survey.triggers, this.element);
-        }
-        if(Serializer.isDescendantOf(this.element.getType(), "htmlconditionitem")) {
-          this.removeElement(this.survey.completedHtmlOnCondition, this.element);
         }
       }
     }
@@ -75,7 +73,7 @@ export class SurveyLogicAction {
     return new SurveyLogicAction(this.logicType, el, this.survey);
   }
   public equals(action: SurveyLogicAction): boolean {
-    if(this.logicType !== action.logicType) return false;
+    if (this.logicType !== action.logicType) return false;
     return this.logicType.areElementsEqual(this.element, action.element);
   }
   public get name(): string {
@@ -109,7 +107,7 @@ export class SurveyLogicAction {
   }
   public addQuestionNames(names: string[]) {
     const name = this.elementOwnerName;
-    if (!!this.elementName && names.indexOf(name) === -1) {
+    if (!!name && names.indexOf(name) === -1) {
       names.push(name);
     }
     this.questionNamesValues.forEach(name => {
@@ -118,25 +116,42 @@ export class SurveyLogicAction {
       }
     });
   }
+  public hasReferenceToQuestion(name: string): boolean {
+    if (!this.element || !this.logicType) return false;
+    const qNames = this.questionNames;
+    for (let i = 0; i < qNames.length; i++) {
+      if (this.element[qNames[i]] === name) return true;
+    }
+    return false;
+  }
+  public clearReferenceToQuestion(name: string): void {
+    if (!this.element || !this.logicType) return;
+    const qNames = this.questionNames;
+    for (let i = 0; i < qNames.length; i++) {
+      if (this.element[qNames[i]] === name) {
+        this.element[qNames[i]] = "";
+      }
+    }
+  }
   private get questionNames(): Array<string> {
     if (!this.logicType || !this.logicType.questionNames) return [];
     return this.logicType.questionNames;
   }
   public get elementName(): string {
-    if(!this.element) return "";
+    if (!this.element) return "";
     var prefix = "";
     const owner = this.getOwnerElement();
-    if(!!owner && owner !== this.element) {
+    if (!!owner && owner !== this.element && !!(<any>owner).name) {
       prefix = (<any>owner).name + ".";
     }
-    return (prefix + (<any>this.element).name) || "";
+    return (prefix + (<any>this.element).name || "") || "";
   }
   private get elementOwnerName(): string {
     const owner = this.getOwnerElement();
     return !!owner ? (<any>owner).name || "" : "";
   }
-  private getOwnerElement() : Base {
-    if(!this.element) return null;
+  private getOwnerElement(): Base {
+    if (!this.element) return null;
     const parentElement = this.parentElement;
     return !!parentElement ? parentElement : this.element;
   }
@@ -199,12 +214,17 @@ export class SurveyLogicItem {
 
     if (!!conditionText && !!actionsText) {
       const text = this.ifText + " " + conditionText + actionsText;
-      return text.replace(new RegExp("({|})", "gm"), "'");
+      const ob = this.escapeForRegExp(surveyLibSettings.expressionVariableDelimiters.start);
+      const cb = this.escapeForRegExp(surveyLibSettings.expressionVariableDelimiters.end);
+      return text.replace(new RegExp("(" + ob + "|" + cb + ")", "gm"), "'");
     } else {
       return editorLocalization.getString("ed.lg.itemEmptyExpressionText");
     }
   }
 
+  private escapeForRegExp(str: string): string {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
   public edit() {
     if (!!this.owner) {
       this.owner.editItem(this);
@@ -236,16 +256,16 @@ export class SurveyLogicItem {
   }
   public clone(): SurveyLogicItem {
     const res = new SurveyLogicItem(this.owner, this.expression);
-    for(var i = 0; i < this.actions.length; i ++) {
+    for (var i = 0; i < this.actions.length; i++) {
       res.addNewAction(this.actions[i].clone());
     }
     return res;
   }
   public equals(item: SurveyLogicItem): boolean {
-    if(this.expression !== item.expression) return false;
-    if(this.actions.length !== item.actions.length) return false;
-    for(let i = 0; i < this.actions.length; i ++) {
-      if(!this.actions[i].equals(item.actions[i])) return false;
+    if (this.expression !== item.expression) return false;
+    if (this.actions.length !== item.actions.length) return false;
+    for (let i = 0; i < this.actions.length; i++) {
+      if (!this.actions[i].equals(item.actions[i])) return false;
     }
     return true;
   }
@@ -278,7 +298,7 @@ export class SurveyLogicItem {
   public renameQuestion(oldName: string, newName: string): void {
     if (!oldName || !newName || oldName === newName) return;
     ["", "panel.", "row."].forEach(prefix =>
-      this.renameQuestionInExpression(prefix + oldName, prefix + newName, [settings.logic.closeBracket, ".", "["])
+      this.renameQuestionInExpression(prefix + oldName, prefix + newName, [surveyLibSettings.expressionVariableDelimiters.end, ".", "["])
     );
     var ops = this.actions;
     for (var i = 0; i < ops.length; i++) {
@@ -287,35 +307,35 @@ export class SurveyLogicItem {
   }
   public renameColumn(question: Question, column: MatrixDropdownColumn, oldName: string): void {
     if (!this.canUpdateExpressionByQuestion(question)) return;
-    if(this.actions[0].parentElement === question) {
-      this.renameQuestionInExpression("row." + oldName, "row." + column.name, [settings.logic.closeBracket]);
+    if (this.actions[0].parentElement === question) {
+      this.renameQuestionInExpression("row." + oldName, "row." + column.name, [surveyLibSettings.expressionVariableDelimiters.end]);
     }
     const rows: Array<ItemValue> = question["rows"];
-    if(!Array.isArray(rows) || !this.isQuestionInExpression(question)) return;
+    if (!Array.isArray(rows) || !this.isQuestionInExpression(question)) return;
     const questionPrefix = this.getItemValueQuestionName(question) + ".";
-    for(var i = 0; i < rows.length; i ++) {
-      if(Helpers.isValueEmpty(rows[i].value)) continue;
+    for (var i = 0; i < rows.length; i++) {
+      if (Helpers.isValueEmpty(rows[i].value)) continue;
       const rowName = rows[i].value.toString() + ".";
-      this.renameQuestionInExpression(questionPrefix + rowName + oldName, questionPrefix + rowName + column.name, [settings.logic.closeBracket]);
+      this.renameQuestionInExpression(questionPrefix + rowName + oldName, questionPrefix + rowName + column.name, [surveyLibSettings.expressionVariableDelimiters.end]);
     }
   }
   public renameItemValue(question: Question, item: ItemValue, oldValue: any): void {
     if (!this.canUpdateExpressionByQuestion(question)) return;
-    if(!!question.parentQuestion) {
-      if(Array.isArray(question.parentQuestion["rows"])) {
+    if (!!question.parentQuestion) {
+      if (Array.isArray(question.parentQuestion["rows"])) {
         this.renameDropdownColumnItemValue(question, item, oldValue);
       }
-      if(this.actions[0].parentElement !== question.parentQuestion) return;
+      if (this.actions[0].parentElement !== question.parentQuestion) return;
     }
-    if(!this.isQuestionInExpression(question)) return;
+    if (!this.isQuestionInExpression(question)) return;
     const questionName = this.getItemValueQuestionName(question).toLocaleLowerCase();
     const rows: Array<ItemValue> = question["rows"];
     let newExpression = this.expression;
-    if(!Array.isArray(rows)) {
+    if (!Array.isArray(rows)) {
       newExpression = updateLogicExpression(newExpression, questionName, oldValue, item.value);
     } else {
-      for(var i = 0; i < rows.length; i ++) {
-        if(Helpers.isValueEmpty(rows[i].value)) continue;
+      for (var i = 0; i < rows.length; i++) {
+        if (Helpers.isValueEmpty(rows[i].value)) continue;
         const rowName = "." + rows[i].value.toString();
         newExpression = updateLogicExpression(newExpression, questionName + rowName, oldValue, item.value);
       }
@@ -326,14 +346,14 @@ export class SurveyLogicItem {
   }
   private renameDropdownColumnItemValue(question: Question, item: ItemValue, oldValue: any): void {
     const matrix: Question = question.parentQuestion;
-    if(!this.isQuestionInExpression(matrix)) return;
+    if (!this.isQuestionInExpression(matrix)) return;
     const columnPostFix = "." + question.getValueName();
-    if(!this.isStrContainsInExpression(columnPostFix + settings.logic.closeBracket)) return;
+    if (!this.isStrContainsInExpression(columnPostFix + surveyLibSettings.expressionVariableDelimiters.end)) return;
     const questionPrefix = matrix.getValueName() + ".";
     const rows: Array<ItemValue> = matrix["rows"];
     let newExpression = this.expression;
-    for(var i = 0; i < rows.length; i ++) {
-      if(Helpers.isValueEmpty(rows[i].value)) continue;
+    for (var i = 0; i < rows.length; i++) {
+      if (Helpers.isValueEmpty(rows[i].value)) continue;
       const rowName = rows[i].value.toString();
       newExpression = updateLogicExpression(newExpression, questionPrefix + rowName + columnPostFix, oldValue, item.value);
     }
@@ -344,7 +364,7 @@ export class SurveyLogicItem {
   public renameRowValue(question: Question, item: ItemValue, oldValue: any): void {
     if (!this.canUpdateExpressionByQuestion(question) || !this.isQuestionInExpression(question)) return;
     const questionName = this.getItemValueQuestionName(question);
-    this.renameQuestionInExpression(questionName + "." + oldValue.toString(), questionName + "." + item.value.toString(), [settings.logic.closeBracket, "."]);
+    this.renameQuestionInExpression(questionName + "." + oldValue.toString(), questionName + "." + item.value.toString(), [surveyLibSettings.expressionVariableDelimiters.end, "."]);
   }
   private canUpdateExpressionByQuestion(question: Question): boolean {
     return !!this.expression && !!question.name && this.actions.length > 0;
@@ -353,19 +373,23 @@ export class SurveyLogicItem {
     return this.isStrContainsInExpression(this.getItemValueQuestionName(question).toLocaleLowerCase());
   }
   private isStrContainsInExpression(str: string): boolean {
-    if(!str) return false;
+    if (!str) return false;
     return this.expression.toLocaleLowerCase().indexOf(str.toLocaleLowerCase()) > -1;
   }
   private getItemValueQuestionName(question: Question): string {
     const valName = question.getValueName();
-    if(!!question.parentQuestion) {
-      if(question.parentQuestion.isDescendantOf("paneldynamic")) return "panel." + valName;
-      if(question.parentQuestion.isDescendantOf("matrixdropdownbase")) return "row." + valName;
+    if (!!question.parentQuestion) {
+      if (question.parentQuestion.isDescendantOf("paneldynamic")) return "panel." + valName;
+      if (question.parentQuestion.isDescendantOf("matrixdropdownbase")) return "row." + valName;
     }
     return valName;
   }
   public removeQuestion(name: string): void {
     this.removeQuestionInExpression(name);
+    this.clearActionsReferenceToQuestion(name);
+  }
+  private clearActionsReferenceToQuestion(name: string): void {
+    this.actions.forEach(action => action.clearReferenceToQuestion(name));
   }
   public getQuestionNames(): string[] {
     const res = [];
@@ -378,11 +402,11 @@ export class SurveyLogicItem {
   }
   public getContext(): Base {
     const exp = this.expression;
-    if(!exp) return null;
-    if(!SurveyHelper.getQuestionContextIndexInfo(exp, "{")) return null;
-    for(var i = 0; i < this.actions.length; i ++) {
+    if (!exp) return null;
+    if (!SurveyHelper.getQuestionContextIndexInfo(exp, surveyLibSettings.expressionVariableDelimiters.start)) return null;
+    for (var i = 0; i < this.actions.length; i++) {
       const parentEl = this.actions[i].parentElement;
-      if(!!parentEl) {
+      if (!!parentEl) {
         return parentEl;
       }
     }
@@ -434,8 +458,8 @@ export class SurveyLogicItem {
   private renameQuestionInExpression(oldName: string, newName: string, postFixes: Array<string>): void {
     if (!this.expression) return;
     oldName = oldName.toLowerCase();
-    if(!this.isStrContainsInExpression(oldName)) return;
-    const ob = settings.logic.openBracket;
+    if (!this.isStrContainsInExpression(oldName)) return;
+    const ob = surveyLibSettings.expressionVariableDelimiters.start;
     oldName = ob + oldName;
     newName = ob + newName;
     let newExpression = this.expression;
@@ -448,7 +472,7 @@ export class SurveyLogicItem {
   }
   private renameQuestionInExpressionCore(expression: string, lowCaseExpression: string, oldSubStr: string, newSubStr: string): string {
     var index = lowCaseExpression.lastIndexOf(oldSubStr, lowCaseExpression.length);
-    while (index > -1) {
+    while(index > -1) {
       expression = expression.substring(0, index) + newSubStr + expression.substring(index + oldSubStr.length);
       lowCaseExpression = lowCaseExpression.substring(0, index);
       index = lowCaseExpression.lastIndexOf(oldSubStr, index);

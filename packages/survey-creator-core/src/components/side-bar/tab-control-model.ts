@@ -18,12 +18,22 @@ export class TabControlModel extends Base {
       id: "svd-grid-hide",
       showTitle: false,
       visible: true,
+      enabled: true,
       pressed: false,
       action: () => {
+        if (!this.expandCollapseAction.enabled) return;
         if (this.sidePanel.visible) {
           this.sidePanel.collapseSidebar();
+          if (!this.sidePanel.flyoutMode) {
+            this.sidePanel.collapsedManually = true;
+            this.sidePanel.expandedManually = false;
+          }
         } else {
           this.sidePanel.expandSidebar();
+          if (!this.sidePanel.flyoutMode) {
+            this.sidePanel.collapsedManually = false;
+            this.sidePanel.expandedManually = false;
+          }
         }
       }
     });
@@ -31,6 +41,19 @@ export class TabControlModel extends Base {
 
   constructor(public sidePanel: SidebarModel) {
     super();
+    let bottomActionBarCss = {
+      root: "sv-action-bar",
+      defaultSizeMode: "",
+      smallSizeMode: "",
+      item: "svc-menu-action__button",
+      itemWithTitle: "",
+      itemAsIcon: "",
+      itemActive: "svc-menu-action__button--selected",
+      itemPressed: "",
+      itemIcon: "svc-menu-action__icon",
+      itemTitleWithIcon: "",
+    };
+    this.bottomToolbar.cssClasses = bottomActionBarCss;
     this.createToggleAction();
     this.updateExpandCollapseAction();
     this.sidePanel.registerFunctionOnPropertyValueChanged("_visible", () => {
@@ -42,9 +65,9 @@ export class TabControlModel extends Base {
     return !!this.topToolbarValue;
   }
   public get topToolbar(): ActionContainer<MenuButton> {
-    if(!this.topToolbarValue) {
+    if (!this.topToolbarValue) {
       this.topToolbarValue = new ActionContainer<MenuButton>();
-      if(!!this.onTopToolbarItemCreated) {
+      if (!!this.onTopToolbarItemCreated) {
         this.onTopToolbarItemCreated(this.topToolbarValue);
       }
     }

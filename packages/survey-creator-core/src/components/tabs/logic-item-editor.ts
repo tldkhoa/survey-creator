@@ -41,7 +41,7 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
     if (!this.options) {
       this.options = new EmptySurveyCreatorOptions();
     }
-    this.editSurvey.onDynamicPanelItemValueChanged.add((sender, options) => {
+    this.editSurvey.onDynamicPanelValueChanged.add((sender, options) => {
       if (options.name == "logicTypeName") {
         this.onLogicTypeChanged(options.panel);
       }
@@ -83,7 +83,7 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
     this.editSurvey.onValueChanged.add((sender, options) => {
       this.onValueChanged(options);
     });
-    this.editSurvey.onDynamicPanelItemValueChanged.add((sender, options) => {
+    this.editSurvey.onDynamicPanelValueChanged.add((sender, options) => {
       const q = options.panel.getQuestionByName(options.name);
       if (!!q && q.parent?.name === "triggerEditorPanel") {
         const action = <LogicActionTriggerModel>this.getActionModelByPanel(options.panel);
@@ -140,6 +140,7 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
           name: "panel",
           title: getLogicString("actionsEditorTitle"),
           titleLocation: "hidden",
+          templateQuestionTitleLocation: "hidden",
           addPanelText: getLogicString("addNewAction"),
           removePanelButtonLocation: "right",
           panelCount: 0,
@@ -150,12 +151,11 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
               name: "logicTypeName",
               type: "dropdown",
               renderAs: "logicoperator",
-              searchEnabled: false,
               allowClear: false,
               title: editorLocalization.getString("pe.then"),
               titleLocation: "left",
               isRequired: true,
-              optionsCaption: getLogicString("selectedActionCaption"),
+              placeholder: getLogicString("selectedActionCaption"),
               requiredErrorText: this.getLocString("pe.conditionActionEmpty")
             },
             {
@@ -184,7 +184,6 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
               name: "removeAction",
               type: "linkvalue",
               titleLocation: "hidden",
-              showOptionsCaption: false,
               visible: false,
               startWithNewLine: false,
               showValueInLink: false,
@@ -333,7 +332,7 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
   }
   private onGetQuestionTitleActions(options: any) {
     if (options.question.name === "setValue") {
-      options.titleActions = [];
+      options.actions = [];
     }
   }
 
@@ -402,8 +401,7 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
         if (this.isPanelSupportContext(panel)) continue;
         if (i === 0 && this.panels.length === 1) {
           panel.getQuestionByName("logicTypeName").clearValue();
-        }
-        else {
+        } else {
           this.panel.removePanel(i);
         }
       }
@@ -494,7 +492,7 @@ export class LogicItemEditor extends PropertyEditorSetupValue {
     if (!logicType.hasSelectorChoices) return [];
     const elements = logicType.getSelectorChoices(this.survey, this.context);
     const res = [];
-    const showTitles = this.options.useElementTitles || this.options.showTitlesInExpressions;
+    const showTitles = this.options.useElementTitles;
     for (let i = 0; i < elements.length; i++) {
       let namePrefix = "";
       let textPrefix = "";

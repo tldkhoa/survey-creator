@@ -38,6 +38,13 @@ import { SurveyLogicType } from "../../src/components/tabs/logic-types";
 
 export * from "../../src/components/link-value";
 export * from "../../src/custom-questions/question-text-with-reset";
+
+function setDoubleBraces() {
+  surveySettings.expressionVariableDelimiters = { start: "{{", end: "}}" };
+}
+function resetBraces() {
+  surveySettings.expressionVariableDelimiters = { start: "{", end: "}" };
+}
 import { QuestionTextWithResetModel } from "../../src/custom-questions/question-text-with-reset";
 import { QuestionLinkValueModel } from "../../src/components/link-value";
 
@@ -178,7 +185,10 @@ test("LogicUI: isModified for new item", () => {
   const triggerQuestionsPanel = <PanelModel>panel.getElementByName("triggerQuestionsPanel");
   const triggerEditorPanel = <PanelModel>panel.getElementByName("triggerEditorPanel");
   triggerQuestionsPanel.getQuestionByName("setToName").value = "q2";
-  triggerEditorPanel.getQuestionByName("setValue").value = 2;
+  const setValueQ = triggerEditorPanel.getQuestionByName("setValue");
+  setValueQ.value = 2;
+  expect(setValueQ.getTitleLocation()).toBe("top");
+
   row.detailPanel.footerActions[0].action();
   expect(row.isDetailPanelShowing).toBeFalsy();
   expect(survey.triggers).toHaveLength(1);
@@ -475,6 +485,54 @@ test("SurveyLogicItem,  clear setValue value", () => {
   expect(trigger.setValue).toBeFalsy();
   expect(logic.items[0].getDisplayText()).toBe("If 'q1' == 1, clear question value: 'q2'");
 });
+test("SurveyLogicItem, trigger_setvalue displays choice text instead of value when useElementTitles is true", () => {
+  const creator = new CreatorTester({ useElementTitles: true });
+  creator.JSON = {
+    pages: [
+      {
+        name: "preferences",
+        elements: [
+          {
+            type: "dropdown",
+            name: "country",
+            title: "Select your country",
+            choices: [
+              { value: "c1", text: "United States" },
+              { value: "c2", text: "Canada" },
+              { value: "c3", text: "Germany" },
+              { value: "c4", text: "Japan" }
+            ]
+          },
+          {
+            type: "dropdown",
+            name: "favorite_language",
+            title: "Select your favorite programming language",
+            choices: [
+              { value: "lang_js", text: "JavaScript" },
+              { value: "lang_py", text: "Python" },
+              { value: "lang_cs", text: "C#" },
+              { value: "lang_java", text: "Java" }
+            ]
+          }
+        ]
+      }
+    ],
+    triggers: [
+      {
+        type: "setvalue",
+        expression: "{country} = 'c2'",
+        setToName: "favorite_language",
+        setValue: "lang_py"
+      }
+    ]
+  };
+  const logic = new SurveyLogicUI(creator.survey, creator);
+  expect(logic.items).toHaveLength(1);
+  const displayText = logic.items[0].getDisplayText();
+  expect(displayText).toBe(
+    "If 'Select your country' == Canada, set into question: 'Select your favorite programming language' value Python"
+  );
+});
 test("SurveyLogicItem, clone and equals", () => {
   var survey = new SurveyModel({
     elements: [
@@ -558,7 +616,7 @@ test("SurveyLogicUI: Test logicItemsSurvey, data content on editing", () => {
   expect(rows[0].cells[0].value).toEqual("If 'q1' == 3, make question 'q2' visible, make question 'q3' visible");
 });
 test("SurveyLogicUI: Test creator onLogicItemDisplayText event", () => {
-  const creator = new CreatorTester({ showTitlesInExpressions: true });
+  const creator = new CreatorTester({ useElementTitles: true });
   creator.JSON = {
     elements: [
       { type: "text", name: "q1", title: "Question 1" },
@@ -804,6 +862,51 @@ test("LogicItemEditorUI: remove item", () => {
   itemsQuestion.removeRow(0);
   expect(itemsQuestion.rowCount).toEqual(0);
   expect(survey.getQuestionByName("q2").visibleIf).toBeFalsy();
+});
+test("LogicItemEditorUI: remove setValueIf & setValueExpression, Bug#7075", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2", setValueIf: "{q1} = 1", setValueExpression: "abc" },
+    ]
+  });
+  const logic = new SurveyLogicUI(survey);
+  const itemsQuestion = <QuestionMatrixDynamicModel>logic.itemsSurvey.getQuestionByName("items");
+  expect(itemsQuestion.rowCount).toEqual(1);
+  itemsQuestion.removeRow(0);
+  expect(itemsQuestion.rowCount).toEqual(0);
+  expect(survey.getQuestionByName("q2").setValueIf).toBeFalsy();
+  expect(survey.getQuestionByName("q2").setValueExpression).toBeFalsy();
+});
+test("LogicItemEditorUI: remove setValueIf & setValueExpression, Bug#7097", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2" },
+    ]
+  });
+  const q2 = survey.getQuestionByName("q2");
+  const logic = new SurveyLogicUI(survey);
+  logic.addNew();
+  logic.expressionEditor.text = "{q1} = 1";
+  logic.itemEditor.panels[0].getQuestionByName("logicTypeName").value = "question_setValue";
+  logic.itemEditor.panels[0].getQuestionByName("elementSelector").value = "q2";
+  logic.itemEditor.panels[0].getQuestionByName("setValueExpression").value = "abc";
+  logic.saveEditableItem();
+  expect(q2.setValueIf).toBe("{q1} = 1");
+  expect(q2.setValueExpression).toBe("abc");
+
+  logic.editItem(logic.items[0]);
+  expect(logic.expressionEditor.text).toBe("{q1} = 1");
+  const panel = logic.itemEditor.panels[0];
+  expect(panel.getQuestionByName("logicTypeName").value).toBe("question_setValue");
+  expect(panel.getQuestionByName("elementSelector").value).toBe("q2");
+  expect(panel.getQuestionByName("setValueExpression").value).toBe("abc");
+
+  panel.getQuestionByName("setValueExpression").value = "abc!";
+  logic.saveEditableItem();
+  expect(q2.setValueIf).toBe("{q1} = 1");
+  expect(q2.setValueExpression).toBe("abc!");
 });
 test("Create setValue trigger in logic", () => {
   PropertyGridEditorCollection.register(new PropertyGridTriggerValueInLogicEditor());
@@ -1909,9 +2012,9 @@ test("SurveyLogicUI: check show/hide action switching placeholder 'Select panel/
   logic.expressionEditor.text = "{q1} = 1";
   var panel = logic.itemEditor.panels[0];
   panel.getQuestionByName("logicTypeName").value = "panel_visibility";
-  expect((<QuestionDropdownModel>panel.getQuestionByName("elementSelector")).optionsCaption).toEqual("Select a panel...");
+  expect((<QuestionDropdownModel>panel.getQuestionByName("elementSelector")).placeholder).toEqual("Select a panel...");
   panel.getQuestionByName("logicTypeName").value = "question_visibility";
-  expect((<QuestionDropdownModel>panel.getQuestionByName("elementSelector")).optionsCaption).toEqual("Select a question...");
+  expect((<QuestionDropdownModel>panel.getQuestionByName("elementSelector")).placeholder).toEqual("Select a question...");
   panel.getQuestionByName("logicTypeName").value = "panel_visibility";
   expect((<QuestionDropdownModel>panel.getQuestionByName("elementSelector")).optionsCaption).toEqual("Select a panel...");
 });
@@ -2015,7 +2118,8 @@ test("A question with name '0' doesn't appear correctly within a condition edito
   const survey = new SurveyModel({
     elements: [
       {
-        type: "radiogroup", name: "0", choices: ["a", "b", "c", "d"] },
+        type: "radiogroup", name: "0", choices: ["a", "b", "c", "d"]
+      },
       { type: "text", name: "q2" }
     ]
   });
@@ -2590,12 +2694,94 @@ test("LogicItemUI readOnly", () => {
 });
 test("wrapTextByCurlyBraces", () => {
   expect(wrapTextByCurlyBraces("q1")).toEqual("{q1}");
+  setDoubleBraces();
+  expect(wrapTextByCurlyBraces("q1")).toEqual("{{q1}}");
+  resetBraces();
+  expect(wrapTextByCurlyBraces("q1")).toEqual("{q1}");
+});
+test("openBracket/closeBracket default to survey-core expressionVariableDelimiters", () => {
+  expect(settings.logic.openBracket).toEqual("{");
+  expect(settings.logic.closeBracket).toEqual("}");
+  setDoubleBraces();
+  expect(settings.logic.openBracket).toEqual("{{");
+  expect(settings.logic.closeBracket).toEqual("}}");
+  expect(wrapTextByCurlyBraces("q1")).toEqual("{{q1}}");
+  resetBraces();
+  expect(settings.logic.openBracket).toEqual("{");
+  expect(settings.logic.closeBracket).toEqual("}");
+});
+test("openBracket/closeBracket can be overridden independently of survey-core settings", () => {
   settings.logic.openBracket = "[";
   settings.logic.closeBracket = "]";
-  expect(wrapTextByCurlyBraces("q1")).toEqual("[q1]");
-  settings.logic.openBracket = "{";
-  settings.logic.closeBracket = "}";
-  expect(wrapTextByCurlyBraces("q1")).toEqual("{q1}");
+  expect(settings.logic.openBracket).toEqual("[");
+  expect(settings.logic.closeBracket).toEqual("]");
+  setDoubleBraces();
+  expect(settings.logic.openBracket).toEqual("[");
+  expect(settings.logic.closeBracket).toEqual("]");
+  expect(wrapTextByCurlyBraces("q1")).toEqual("{{q1}}");
+  resetBraces();
+  settings.logic.openBracket = "";
+  settings.logic.closeBracket = "";
+  expect(settings.logic.openBracket).toEqual("{");
+  expect(settings.logic.closeBracket).toEqual("}");
+});
+test("Condition expression with double braces", () => {
+  setDoubleBraces();
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2", visibleIf: "{{q1}} = 1" },
+      { type: "text", name: "q3" }
+    ]
+  });
+  var logic = new SurveyLogic(survey);
+  expect(logic.items).toHaveLength(1);
+  expect(logic.items[0].expression).toEqual("{{q1}} = 1");
+  resetBraces();
+});
+test("Rename question in expression with double braces", () => {
+  setDoubleBraces();
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1", visibleIf: "{{q2}} = 1" },
+      { type: "text", name: "q2" }
+    ]
+  });
+  var logic = new SurveyLogic(survey);
+  logic.renameQuestion("q2", "question2");
+  expect(survey.getQuestionByName("q1").visibleIf).toEqual("{{question2}} = 1");
+  resetBraces();
+});
+test("Filter logic items by question with double braces", () => {
+  setDoubleBraces();
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2", visibleIf: "{{q1}} = 1" },
+      { type: "text", name: "q3", visibleIf: "{{q1}} = 2" }
+    ]
+  });
+  var logic = new SurveyLogic(survey);
+  expect(logic.items).toHaveLength(2);
+  expect(logic.items[0].isSuitable("q1")).toBeTruthy();
+  expect(logic.items[1].isSuitable("q1")).toBeTruthy();
+  expect(logic.items[0].isSuitable("q3")).toBeFalsy();
+  resetBraces();
+});
+test("getDisplayText replaces custom braces with quotes", () => {
+  setDoubleBraces();
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      { type: "text", name: "q2", visibleIf: "{{q1}} = 1" }
+    ]
+  });
+  var logic = new SurveyLogic(survey);
+  expect(logic.items).toHaveLength(1);
+  const displayText = logic.items[0].getDisplayText();
+  expect(displayText.indexOf("{{")).toBe(-1);
+  expect(displayText.indexOf("}}")).toBe(-1);
+  resetBraces();
 });
 test("Rename the name for matrices", () => {
   var survey = new SurveyModel({
@@ -2681,6 +2867,59 @@ test("Rename the name for detail panel in matrix dynamic", () => {
   logic.renameQuestion("question2", "question5");
   expect((<Question>question1.detailElements[1]).visibleIf).toEqual("{row.question5} = 'a'");
   expect(question1.columns[0].visibleIf).toEqual("{row.question5} = 'a'");
+});
+test("Rename the name for single matrix columns rows, bug#6910", () => {
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1" },
+      {
+        type: "matrix",
+        name: "q2",
+        columns: [{ value: "col1", visibleIf: "{q1} = 3" }],
+        rows: [
+          { value: "row1", visibleIf: "{q1} = 1" },
+          { value: "row2", enableIf: "{q1} = 2" }
+        ]
+      }
+    ]
+  });
+  var logic = new SurveyLogic(survey);
+  var matrix = <QuestionMatrixDynamicModel>survey.getQuestionByName("q2");
+  logic.renameQuestion("q1", "question1");
+  expect(matrix.columns[0].visibleIf).toEqual("{question1} = 3");
+  expect(matrix.rows[0].visibleIf).toEqual("{question1} = 1");
+  expect(matrix.rows[1].enableIf).toEqual("{question1} = 2");
+});
+test("Rename the item value for matrix dropdown, bug#7039", () => {
+  var survey = new SurveyModel({
+    elements: [
+      { type: "text", name: "q1", visibleIf: "{matrix.row1.col1} != 'item1'" },
+      { type: "text", name: "q2", visibleIf: "{matrix.row1.col2} != 'item1'" },
+      {
+        type: "matrixdropdown",
+        name: "matrix",
+        columns: [
+          { name: "col1", cellType: "dropdown", choices: ["item1"] },
+          { name: "col2" }],
+        rows: ["row1", "row2"],
+        choices: ["item1"]
+      }
+    ]
+  });
+  const logic = new SurveyLogic(survey);
+  const q1 = survey.getQuestionByName("q1");
+  const q2 = survey.getQuestionByName("q2");
+  const matrix = <QuestionMatrixDynamicModel>survey.getQuestionByName("matrix");
+  const item1 = matrix.columns[0].choices[0];
+  item1.value = "Item 1";
+  logic.renameItemValue(item1, "item1");
+  expect(q1.visibleIf).toEqual("{matrix.row1.col1} != 'Item 1'");
+  expect(q2.visibleIf).toEqual("{matrix.row1.col2} != 'item1'");
+  const item2 = matrix.choices[0];
+  item2.value = "Item 1!";
+  logic.renameItemValue(item2, "item1");
+  expect(q1.visibleIf).toEqual("{matrix.row1.col1} != 'Item 1'");
+  expect(q2.visibleIf).toEqual("{matrix.row1.col2} != 'Item 1!'");
 });
 test("Do not reacreate logic for updating expressions for every change", (): any => {
   const creator = new CreatorTester();
@@ -2831,6 +3070,30 @@ test("Do not rename questions for another matrix", (): any => {
   expect(matrix1.columns[1].visibleIf).toEqual("{row.col1} = 'Item 1'");
   expect(matrix2.columns[1].visibleIf).toEqual("{row.col1} = 'item1'");
 });
+test("Update setValueExpression, setValueIf and defaultValueExpression on changing the name, Bug#7142", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        type: "text",
+        name: "question1",
+      },
+      {
+        type: "text",
+        name: "question2",
+        defaultValueExpression: "{question1} + 1",
+        setValueIf: "{question1} > 2",
+        setValueExpression: "{question1} + 3"
+      }
+    ],
+  };
+  creator.survey.getQuestionByName("question1").name = "newQuestion1";
+  const question2 = <Question>creator.survey.getQuestionByName("question2");
+  expect(question2.defaultValueExpression).toEqual("{newQuestion1} + 1");
+  expect(question2.setValueIf).toEqual("{newQuestion1} > 2");
+  expect(question2.setValueExpression).toEqual("{newQuestion1} + 3");
+});
+
 test("Modify choice and question name", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -2902,6 +3165,38 @@ test("Delete the question && settings.logic.updateExpressionsOnDeleting", () => 
   expect(q2.visibleIf).toEqual("{q1} = 1 and {q3} < 2 or {q1} = 2");
   settings.logic.updateExpressionsOnDeleting.question = true;
 });
+
+test("Check iif expression after deleting a question Bug#7297", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        "type": "text",
+        "name": "q1",
+      },
+      {
+        "type": "text",
+        "name": "q2"
+      },
+      {
+        "type": "boolean",
+        "name": "q3"
+      },
+      {
+        "type": "text",
+        "name": "q4",
+        "visibleIf": "iif({q1} = 'dog', {q2}, '') anyof['Dog', 'Cat'] and {q3} = true"
+      }
+    ]
+  };
+
+  const survey = creator.survey;
+  const q3 = survey.getQuestionByName("q3");
+  const q4 = survey.getQuestionByName("q4");
+  creator.deleteElement(q3);
+  expect(q4.visibleIf).toEqual("(iif(({q1} == 'dog'), {q2}, '') anyof ['Dog', 'Cat'])");
+});
+
 test("Update expression on changing column name", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -2997,11 +3292,11 @@ test("Update expression on changing row value in matrix dropdown", (): any => {
   matrix.rows[1].value = "Row 2";
   expect(q1.visibleIf).toEqual("{matrix.Row 2.col1} = 'item1'");
 });
-test("Use creator.onGetObjectDisplayName for element selector in visibleIf action", () => {
+test("Use creator.onElementGetDisplayName for element selector in visibleIf action", () => {
   const creator = new CreatorTester();
-  creator.onGetObjectDisplayName.add(function (sender, options) {
+  creator.onElementGetDisplayName.add(function (sender, options) {
     if (options.area === "logic-tab:question-selector") {
-      options.displayName = "# " + options.obj.title;
+      options.displayName = "# " + options.element.title;
     }
   });
   creator.JSON = {
@@ -3043,7 +3338,7 @@ test("LogicPlugin: Prevent users from leaving the Logic tab when a Logic Rule wa
   };
   const logicPlugin = <TabLogicPlugin>(creator.getPlugin("logic"));
 
-  creator.makeNewViewActive("logic");
+  creator.switchTab("logic");
   const logic = logicPlugin.model;
 
   expect(logic.items).toHaveLength(0);
@@ -3054,7 +3349,7 @@ test("LogicPlugin: Prevent users from leaving the Logic tab when a Logic Rule wa
   expect(logic.items).toHaveLength(1);
   expect(logic.tryLeaveUI()).toBeFalsy();
 
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(creator.activeTab).toBe("logic");
 
   logic.expressionEditor.text = "{q1} = 4";
@@ -3063,19 +3358,19 @@ test("LogicPlugin: Prevent users from leaving the Logic tab when a Logic Rule wa
 
   expect(logic.tryLeaveUI()).toBeFalsy();
 
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(creator.activeTab).toBe("logic");
   panel = logic.itemEditor.panels[0];
   panel.getQuestionByName("elementSelector").value = "q4";
 
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(creator.activeTab).toBe("preview");
 
   const q4 = creator.survey.getQuestionByName("q4");
   expect(q4.enableIf).toBe("{q1} = 4");
 });
 test("Creator is readonly", () => {
-  const creator = new CreatorTester({ showTitlesInExpressions: true });
+  const creator = new CreatorTester({ useElementTitles: true });
   creator.JSON = {
     elements: [
       { type: "text", name: "q1", title: "Question 1" },
@@ -3668,5 +3963,111 @@ test("SurveyLogic: Delete completedHtmlOnCondition item instead of removing expr
   expect(logic.items).toHaveLength(1);
   logic.removeItem(logic.items[0]);
   expect(survey.completedHtmlOnCondition).toHaveLength(0);
+});
+test("LogicPlugin: question filter shows names when useElementTitles is false, Bug#7502", () => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester({ showLogicTab: true });
+  creator.JSON = {
+    elements: [
+      { type: "text", name: "q1", title: "First Question" },
+      { type: "text", name: "q2", title: "Second Question", visibleIf: "{q1} = 1" },
+      { type: "text", name: "q3", title: "Third Question", visibleIf: "{q1} = 2" },
+    ]
+  };
+  const logicPlugin = <TabLogicPlugin>(creator.getPlugin("logic"));
+  const filterQuestion = creator.getActionBarItem("svc-logic-filter-question");
+  new PopupDropdownViewModel(filterQuestion.popupModel);
+  const listActions = filterQuestion.popupModel.contentComponentData.model.actions;
+
+  logicPlugin.activate();
+  filterQuestion.action();
+
+  expect(listActions).toHaveLength(4);
+  expect(listActions[0].title).toEqual("All Questions");
+  expect(listActions[1].title).toEqual("q1");
+  expect(listActions[2].title).toEqual("q2");
+  expect(listActions[3].title).toEqual("q3");
+});
+test("LogicPlugin: question filter shows titles when useElementTitles is true, Bug#7502", () => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester({ showLogicTab: true, useElementTitles: true });
+  creator.JSON = {
+    elements: [
+      { type: "text", name: "q1", title: "First Question" },
+      { type: "text", name: "q2", title: "Second Question", visibleIf: "{q1} = 1" },
+      { type: "text", name: "q3", title: "Third Question", visibleIf: "{q1} = 2" },
+    ]
+  };
+  const logicPlugin = <TabLogicPlugin>(creator.getPlugin("logic"));
+  const filterQuestion = creator.getActionBarItem("svc-logic-filter-question");
+  new PopupDropdownViewModel(filterQuestion.popupModel);
+  const questions = filterQuestion.popupModel.contentComponentData.model.actions;
+
+  logicPlugin.activate();
+  filterQuestion.action();
+
+  expect(questions).toHaveLength(4);
+  expect(questions[0].title).toEqual("All Questions");
+  expect(questions[1].title).toEqual("First Question");
+  expect(questions[2].title).toEqual("Second Question");
+  expect(questions[3].title).toEqual("Third Question");
+});
+test("LogicItemEditor: element selector shows titles in survey locale when useElementTitles is true, Bug#7727", () => {
+  const creator = new CreatorTester({ useElementTitles: true });
+  creator.JSON = {
+    locale: "fr",
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "Question 1", fr: "Question 1 en francais" }
+      },
+      {
+        type: "text",
+        name: "q2",
+        title: { default: "Question 2", fr: "Question 2 en francais" },
+        visibleIf: "{q1}=1"
+      },
+      {
+        type: "text",
+        name: "q3",
+        title: { default: "Question 3", fr: "Question 3 en francais" }
+      }
+    ]
+  };
+  const logic = new SurveyLogicUI(creator.survey, creator);
+  logic.editItem(logic.items[0]);
+  const panel = logic.itemEditor.panels[0];
+  const elementSelector = <QuestionDropdownModel>panel.getQuestionByName("elementSelector");
+  const q2Choice = elementSelector.choices.find(c => c.value === "q2");
+  expect(q2Choice).toBeTruthy();
+  expect(q2Choice.text).toBe("Question 2 en francais");
+  const q3Choice = elementSelector.choices.find(c => c.value === "q3");
+  expect(q3Choice).toBeTruthy();
+  expect(q3Choice.text).toBe("Question 3 en francais");
+});
+test("SurveyLogicUI: display text respects survey locale when useElementTitles is true, Bug#7727", () => {
+  const creator = new CreatorTester({ useElementTitles: true });
+  creator.JSON = {
+    locale: "fr",
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "Question 1", fr: "Question 1 en francais" }
+      },
+      {
+        type: "text",
+        name: "q2",
+        title: { default: "Question 2", fr: "Question 2 en francais" },
+        visibleIf: "{q1}=1"
+      }
+    ]
+  };
+  const logic = new SurveyLogicUI(creator.survey, creator);
+  expect(logic.items).toHaveLength(1);
+  const displayText = logic.items[0].getDisplayText();
+  expect(displayText).toContain("Question 1 en francais");
+  expect(displayText).toContain("Question 2 en francais");
 });
 

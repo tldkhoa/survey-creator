@@ -11,12 +11,14 @@ export interface IPropertyTabInfo {
   title?: string;
   visible?: boolean;
   parent?: string;
+  iconName?: string;
 }
 
 export interface ISurveyQuestionEditorDefinition {
   title?: string;
   properties?: Array<string | IPropertyEditorInfo>;
   tabs?: Array<IPropertyTabInfo>;
+  invisibleGeneratedProperties?: Array<string>;
 }
 
 export interface ISurveyPropertiesDefinition {
@@ -24,7 +26,7 @@ export interface ISurveyPropertiesDefinition {
 }
 
 export interface ISurveyPropertyGridDefinition {
-  autoGenerateProperties: boolean;
+  generateOtherTab: boolean;
   classes: ISurveyPropertiesDefinition;
 }
 
@@ -37,17 +39,10 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "visible",
       "readOnly",
       "isRequired",
+      "showTitle",
       "showCommentArea",
       "commentText",
       "commentPlaceholder",
-      { name: "visibleIf", tab: "logic" },
-      { name: "enableIf", tab: "logic" },
-      { name: "requiredIf", tab: "logic" },
-      { name: "bindings", tab: "logic" },
-      { name: "defaultValueExpression", tab: "logic" },
-      { name: "resetValueIf", tab: "logic" },
-      { name: "setValueIf", tab: "logic" },
-      { name: "setValueExpression", tab: "logic" },
       { name: "page", tab: "layout" },
       { name: "startWithNewLine", tab: "layout" },
       { name: "showNumber", tab: "layout" },
@@ -69,6 +64,14 @@ const defaultProperties: ISurveyPropertiesDefinition = {
         tab: "layout",
       },
       { name: "effectiveColSpan", tab: "layout" },
+      { name: "visibleIf", tab: "logic", index: 100 },
+      { name: "enableIf", tab: "logic", index: 200 },
+      { name: "requiredIf", tab: "logic", index: 300 },
+      { name: "bindings", tab: "logic", index: 400 },
+      { name: "defaultValueExpression", tab: "logic", index: 500 },
+      { name: "resetValueIf", tab: "logic", index: 600 },
+      { name: "setValueIf", tab: "logic", index: 700 },
+      { name: "setValueExpression", tab: "logic", index: 800 },
       { name: "valueName", tab: "data" },
       { name: "defaultValue", tab: "data" },
       { name: "correctAnswer", tab: "data" },
@@ -87,29 +90,26 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   },
   comment: {
     properties: [
-      { name: "rows", tab: "layout" },
-      { name: "cols", tab: "layout" },
       "placeholder",
-      { name: "maxLength", tab: "validation" },
-      { name: "textUpdateMode", tab: "data" },
+      { name: "rows", tab: "layout" },
       { name: "autoGrow", tab: "layout" },
       { name: "allowResize", tab: "layout" },
+      { name: "textUpdateMode", tab: "data" },
+      { name: "maxLength", tab: "validation" },
     ]
   },
   file: {
     properties: [
       "sourceType",
-      "visible",
-      "readOnly",
-      "isRequired",
-      "showCommentArea",
       "allowMultiple",
+      "maxFiles",
       { name: "showPreview" },
       "allowImagesPreview",
       "waitForUpload",
       "needConfirmRemoveFile",
       { name: "storeDataAsText" },
       "allowCameraAccess",
+      "acceptedCategories",
       "acceptedTypes",
       "maxSize",
       "imageHeight",
@@ -144,22 +144,22 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   matrixdropdownbase: {
     properties: [
       "cellType",
-      "optionsCaption",
       "detailPanelMode",
       "detailPanelShowOnAdding",
+      "singleInputTitleTemplate",
+      { name: "columnMinWidth", tab: "layout" },
       { name: "showHeader", tab: "layout" },
-      { name: "showColumnHeader", tab: "layout" },
       { name: "verticalAlign", tab: "layout" },
       { name: "alternateRows", tab: "layout" },
-      { name: "columnsVisibleIf", tab: "logic" },
-      { name: "rowsVisibleIf", tab: "logic" },
-      { name: "columnLayout", tab: "layout" },
       { name: "transposeData", tab: "layout" },
-      { name: "horizontalScroll", tab: "layout" },
       { name: "columnColCount", tab: "layout" },
-      { name: "columnMinWidth", tab: "layout" },
       { name: "cellErrorLocation", tab: "layout" },
-      { name: "detailErrorLocation", tab: "layout" }
+      { name: "detailErrorLocation", tab: "layout" },
+      { name: "columnsVisibleIf", tab: "logic", index: 1000 },
+      { name: "rowsVisibleIf", tab: "logic", index: 1100 },
+      { name: "columns", tab: "columns" },
+      { name: "rows", tab: "rows" },
+      { name: "choices", tab: "choices" }
     ],
     tabs: [
       { name: "columns", index: 10 },
@@ -172,14 +172,14 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "allowAddRows",
       "allowRemoveRows",
       "allowRowReorder",
-      "rowCount",
-      "minRowCount",
-      "maxRowCount",
+      "confirmDelete",
+      "confirmDeleteText",
       "addRowButtonLocation",
       "addRowText",
       "removeRowText",
-      "confirmDelete",
-      "confirmDeleteText",
+      "rowCount",
+      "minRowCount",
+      "maxRowCount",
       "placeholder",
       { name: "hideColumnsIfEmpty", tab: "columns" },
       { name: "noRowsText", tab: "columns" },
@@ -193,25 +193,30 @@ const defaultProperties: ISurveyPropertiesDefinition = {
     properties: [
       "totalText",
       "placeholder",
+      { name: "rowOrder", tab: "rows" },
       { name: "hideIfRowsEmpty", tab: "rows" },
       { name: "rowTitleWidth", tab: "layout" },
-      { name: "keyDuplicationError", tab: "validation" }
+      { name: "keyDuplicationError", tab: "validation" },
     ]
   },
   matrix: {
     properties: [
-      { name: "eachRowRequired", tab: "validation" },
-      { name: "eachRowUnique", tab: "validation" },
+      "cellType",
+      { name: "columnMinWidth", tab: "layout" },
+      { name: "rowTitleWidth", tab: "layout" },
       { name: "showHeader", tab: "layout" },
-      { name: "showColumnHeader", tab: "layout" },
       { name: "verticalAlign", tab: "layout" },
       { name: "alternateRows", tab: "layout" },
+
+      { name: "columnsVisibleIf", tab: "logic", index: 1000 },
+      { name: "rowsVisibleIf", tab: "logic", index: 1100 },
+      { name: "eachRowRequired", tab: "validation" },
+      { name: "eachRowUnique", tab: "validation" },
+      { name: "columns", tab: "columns" },
+      { name: "rows", tab: "rows" },
       { name: "rowOrder", tab: "rows" },
       { name: "hideIfRowsEmpty", tab: "rows" },
-      { name: "columnsVisibleIf", tab: "logic" },
-      { name: "rowsVisibleIf", tab: "logic" },
-      { name: "columnMinWidth", tab: "layout" },
-      { name: "rowTitleWidth", tab: "layout" }
+      { name: "cells", tab: "cells" }
     ],
     tabs: [
       { name: "columns", index: 10 },
@@ -223,14 +228,21 @@ const defaultProperties: ISurveyPropertiesDefinition = {
     properties: [
       { name: "colCount", tab: "layout" },
       { name: "inputSize", tab: "layout" },
-      { name: "itemErrorLocation", tab: "layout" }
+      { name: "itemErrorLocation", tab: "layout" },
+      { name: "items", tab: "items" },
+      { name: "itemTitleWidth", tab: "layout" },
     ],
     tabs: [{ name: "items", index: 10 }]
   },
   rating: {
     properties: [
       { name: "displayMode", tab: "rateValues" },
+      { name: "rateType", tab: "rateValues" },
+      { name: "rateColorMode", tab: "rateValues" },
+      { name: "scaleColorMode", tab: "rateValues" },
       { name: "rateCount", tab: "rateValues" },
+      { name: "autoGenerate", tab: "rateValues" },
+      { name: "rateValues", tab: "rateValues" },
       { name: "rateMin", tab: "rateValues" },
       { name: "rateMax", tab: "rateValues" },
       { name: "rateStep", tab: "rateValues" },
@@ -241,15 +253,39 @@ const defaultProperties: ISurveyPropertiesDefinition = {
     ],
     tabs: [{ name: "rateValues", index: 10 }]
   },
+  slider: {
+    properties: [
+      { name: "sliderType", tab: "sliderSettings" },
+      { name: "min", tab: "sliderSettings" },
+      { name: "max", tab: "sliderSettings" },
+      { name: "step", tab: "sliderSettings" },
+      // { name: "segmentCount", tab: "sliderSettings" },
+      { name: "minRangeLength", tab: "sliderSettings" },
+      { name: "maxRangeLength", tab: "sliderSettings" },
+      { name: "showLabels", tab: "sliderSettings" },
+      { name: "autoGenerate", tab: "sliderSettings" },
+      { name: "labelCount", tab: "sliderSettings" },
+      { name: "customLabels", tab: "sliderSettings" },
+      { name: "labelFormat", tab: "sliderSettings" },
+      { name: "tooltipVisibility", tab: "sliderSettings" },
+      { name: "tooltipFormat", tab: "sliderSettings" },
+      { name: "allowSwap", tab: "sliderSettings" },
+      { name: "allowClear", tab: "sliderSettings" },
+      { name: "minValueExpression", tab: "logic", index: 410 },
+      { name: "maxValueExpression", tab: "logic", index: 420 },
+    ],
+    tabs: [{ name: "sliderSettings", index: 10 }]
+  },
   selectbase: {
     properties: [
+      { name: "choices", tab: "choices" },
       { name: "choicesFromQuestion", tab: "choices" },
       { name: "choicesFromQuestionMode", tab: "choices" },
       { name: "choiceValuesFromQuestion", tab: "choices" },
       { name: "choiceTextsFromQuestion", tab: "choices" },
       { name: "choicesOrder", tab: "choices" },
       { name: "allowCustomChoices", tab: "choices" },
-      { name: "colCount", tab: "layout" },
+      { name: "createCustomChoiceText", tab: "choices" },
       { name: "textWrapEnabled", tab: "choices" },
       { name: "showOtherItem", tab: "choices" },
       { name: "otherText", tab: "choices" },
@@ -260,11 +296,13 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "refuseText", tab: "choices" },
       { name: "showDontKnowItem", tab: "choices" },
       { name: "dontKnowText", tab: "choices" },
-      { name: "hideIfChoicesEmpty", tab: "logic" },
-      { name: "choicesVisibleIf", tab: "logic" },
-      { name: "choicesEnableIf", tab: "logic" },
-      { name: "otherErrorText", tab: "validation" },
       { name: "separateSpecialChoices", tab: "choices" },
+      { name: "choicesByUrl", tab: "choicesByUrl" },
+      { name: "colCount", tab: "layout" },
+      { name: "hideIfChoicesEmpty", tab: "logic", index: 1000 },
+      { name: "choicesVisibleIf", tab: "logic", index: 1100 },
+      { name: "choicesEnableIf", tab: "logic", index: 1200 },
+      { name: "otherErrorText", tab: "validation" },
     ],
     tabs: [
       { name: "choices", index: 10 },
@@ -278,14 +316,17 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "minSelectedChoices", tab: "choices" },
       { name: "maxSelectedChoices", tab: "choices" },
       { name: "separateSpecialChoices", tab: "choices" },
+      { name: "valuePropertyName", tab: "data" }
     ]
   },
   ranking: {
     properties: [
       { name: "selectToRankEnabled" },
       { name: "selectToRankAreasLayout" },
+      "selectToRankEmptyRankedAreaText",
+      "selectToRankEmptyUnrankedAreaText",
       { name: "minSelectedChoices", tab: "choices" },
-      { name: "maxSelectedChoices", tab: "choices" }
+      { name: "maxSelectedChoices", tab: "choices" },
     ]
   },
   radiogroup: {
@@ -319,7 +360,6 @@ const defaultProperties: ISurveyPropertiesDefinition = {
     properties: [
       "contentMode",
       "imageFit",
-      "isResponsive",
       "minImageWidth",
       "maxImageWidth",
       "minImageHeight",
@@ -337,12 +377,19 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "imageFit",
       "imageHeight",
       "imageWidth",
-      "text"
+      "altText"
     ]
   },
   "itemvalue[]@choices": {
-    properties: [{ name: "visibleIf" }, { name: "enableIf" }],
+    properties: ["visibleIf", "enableIf"],
     tabs: [{ name: "general" }]
+  },
+  "choiceitem[]@choices": {
+    properties: ["visibleIf", "enableIf", "showCommentArea", "isCommentRequired", "commentPlaceholder"],
+    tabs: [{ name: "general" }]
+  },
+  "imageitemvalue[]@choices": {
+    properties: ["value", "text", "visibleIf", "enableIf", "imageLink"]
   },
   "itemvalue[]@rows": {
     properties: [{ name: "visibleIf" }, { name: "enableIf" }],
@@ -361,13 +408,14 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "placeholder",
       "autocomplete",
       "dataList",
-      { name: "minValueExpression", tab: "logic" },
-      { name: "maxValueExpression", tab: "logic" },
+      { name: "minValueExpression", tab: "logic", index: 1000 },
+      { name: "maxValueExpression", tab: "logic", index: 1100 },
       { name: "inputSize", tab: "layout" },
       { name: "inputTextAlignment", tab: "layout" },
       { name: "maxLength", tab: "validation" },
       { name: "minErrorText", tab: "validation" },
       { name: "maxErrorText", tab: "validation" },
+      { name: "stepErrorText", tab: "validation" },
       { name: "textUpdateMode", tab: "data" },
       { name: "maskType", tab: "mask" },
       { name: "maskSettings", tab: "mask" },
@@ -381,7 +429,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "label",
       "labelTrue",
       "labelFalse",
-      "showTitle",
+      "swapOrder",
       { name: "valueTrue", tab: "data" },
       { name: "valueFalse", tab: "data" }
     ]
@@ -394,7 +442,8 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "format",
       "maximumFractionDigits",
       "minimumFractionDigits",
-      "useGrouping"
+      "useGrouping",
+      { name: "precision", tab: "data" }
     ]
   },
   "panellayoutcolumn": {
@@ -441,6 +490,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   },
   "matrixdropdowncolumn@checkbox": {
     properties: [
+      { name: "choices", tab: "choices", index: 0 },
       { name: "choicesFromQuestion", tab: "choices" },
       { name: "choicesFromQuestionMode", tab: "choices" },
       { name: "choiceValuesFromQuestion", tab: "choices" },
@@ -462,6 +512,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "selectAllText", tab: "choices" },
       { name: "choicesVisibleIf", tab: "logic" },
       { name: "choicesEnableIf", tab: "logic" },
+      { name: "choicesByUrl", tab: "choicesByUrl" },
     ],
     tabs: [
       { name: "choices", index: 10 },
@@ -470,6 +521,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   },
   "matrixdropdowncolumn@radiogroup": {
     properties: [
+      { name: "choices", tab: "choices", index: 0 },
       { name: "choicesFromQuestion", tab: "choices" },
       { name: "choicesFromQuestionMode", tab: "choices" },
       { name: "choiceValuesFromQuestion", tab: "choices" },
@@ -487,6 +539,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "dontKnowText", tab: "choices" },
       { name: "choicesVisibleIf", tab: "logic" },
       { name: "choicesEnableIf", tab: "logic" },
+      { name: "choicesByUrl", tab: "choicesByUrl" },
     ],
     tabs: [
       { name: "choices", index: 10 },
@@ -496,6 +549,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   "matrixdropdowncolumn@dropdown": {
     properties: [
       "placeholder",
+      { name: "choices", tab: "choices", index: 0 },
       { name: "choicesFromQuestion", tab: "choices" },
       { name: "choicesFromQuestionMode", tab: "choices" },
       { name: "choiceValuesFromQuestion", tab: "choices" },
@@ -504,7 +558,6 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "otherText", tab: "choices" },
       { name: "otherPlaceholder", tab: "choices" },
       { name: "choicesOrder", tab: "choices" },
-      { name: "optionsCaption", tab: "choices" },
       { name: "showNoneItem", tab: "choices" },
       { name: "noneText", tab: "choices" },
       { name: "showRefuseItem", tab: "choices" },
@@ -517,6 +570,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "allowClear", tab: "choices" },
       { name: "choicesVisibleIf", tab: "logic" },
       { name: "choicesEnableIf", tab: "logic" },
+      { name: "choicesByUrl", tab: "choicesByUrl" },
     ],
     tabs: [
       { name: "choices", index: 10 },
@@ -526,6 +580,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   "matrixdropdowncolumn@tagbox": {
     properties: [
       "placeholder",
+      { name: "choices", tab: "choices", index: 0 },
       { name: "choicesFromQuestion", tab: "choices" },
       { name: "choicesFromQuestionMode", tab: "choices" },
       { name: "choiceValuesFromQuestion", tab: "choices" },
@@ -534,7 +589,6 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "otherText", tab: "choices" },
       { name: "otherPlaceholder", tab: "choices" },
       { name: "choicesOrder", tab: "choices" },
-      { name: "optionsCaption", tab: "choices" },
       { name: "showNoneItem", tab: "choices" },
       { name: "noneText", tab: "choices" },
       { name: "showRefuseItem", tab: "choices" },
@@ -547,6 +601,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "allowClear", tab: "choices" },
       { name: "choicesVisibleIf", tab: "logic" },
       { name: "choicesEnableIf", tab: "logic" },
+      { name: "choicesByUrl", tab: "choicesByUrl" },
     ],
     tabs: [
       { name: "choices", index: 10 },
@@ -593,14 +648,14 @@ const defaultProperties: ISurveyPropertiesDefinition = {
     properties: [
       { name: "displayMode", tab: "rateValues" },
       { name: "rateType", tab: "rateValues" },
-      { name: "rateCount", tab: "rateValues" },
       { name: "rateColorMode", tab: "rateValues" },
       { name: "scaleColorMode", tab: "rateValues" },
+      { name: "rateCount", tab: "rateValues" },
       { name: "autoGenerate", tab: "rateValues" },
+      { name: "rateValues", tab: "rateValues" },
       { name: "rateMin", tab: "rateValues" },
       { name: "rateMax", tab: "rateValues" },
       { name: "rateStep", tab: "rateValues" },
-      { name: "rateValues", tab: "rateValues" },
       { name: "minRateDescription", tab: "rateValues" },
       { name: "maxRateDescription", tab: "rateValues" },
       { name: "rateDescriptionLocation", tab: "rateValues" },
@@ -608,6 +663,28 @@ const defaultProperties: ISurveyPropertiesDefinition = {
 
     ],
     tabs: [{ name: "rateValues", index: 5 }]
+  },
+  "matrixdropdowncolumn@slider": {
+    properties: [
+      { name: "sliderType", tab: "sliderSettings" },
+      { name: "min", tab: "sliderSettings" },
+      { name: "max", tab: "sliderSettings" },
+      { name: "step", tab: "sliderSettings" },
+      { name: "minRangeLength", tab: "sliderSettings" },
+      { name: "maxRangeLength", tab: "sliderSettings" },
+      { name: "showLabels", tab: "sliderSettings" },
+      { name: "autoGenerate", tab: "sliderSettings" },
+      { name: "labelCount", tab: "sliderSettings" },
+      { name: "customLabels", tab: "sliderSettings" },
+      { name: "labelFormat", tab: "sliderSettings" },
+      { name: "tooltipVisibility", tab: "sliderSettings" },
+      { name: "tooltipFormat", tab: "sliderSettings" },
+      { name: "allowSwap", tab: "sliderSettings" },
+      { name: "allowClear", tab: "sliderSettings" },
+      { name: "minValueExpression", tab: "logic", index: 410 },
+      { name: "maxValueExpression", tab: "logic", index: 420 },
+    ],
+    tabs: [{ name: "sliderSettings", index: 10 }]
   },
   multipletextitem: {
     properties: [
@@ -621,9 +698,9 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "maxLength", tab: "validation" },
       { name: "requiredErrorText", tab: "validation" },
       { name: "validators", tab: "validation" },
-      { name: "defaultValueExpression", tab: "logic" },
-      { name: "minValueExpression", tab: "logic" },
-      { name: "maxValueExpression", tab: "logic" },
+      { name: "defaultValueExpression", tab: "logic", index: 1000 },
+      { name: "minValueExpression", tab: "logic", index: 1100 },
+      { name: "maxValueExpression", tab: "logic", index: 1200 },
       { name: "maskType", tab: "mask" },
       { name: "maskSettings", tab: "mask" },
     ],
@@ -644,7 +721,6 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   },
   paneldynamic: {
     properties: [
-      "renderMode",
       "displayMode",
       "templateTabTitle",
       "tabTitlePlaceholder",
@@ -655,17 +731,15 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "panelsState",
       { name: "allowAddPanel" },
       { name: "allowRemovePanel" },
+      "confirmDelete",
+      "confirmDeleteText",
       "addPanelText",
       "removePanelText",
       "templateTitle",
       "templateDescription",
       "noEntriesText",
-      "confirmDelete",
-      "confirmDeleteText",
       "prevPanelText",
       "nextPanelText",
-      "showQuestionNumbers",
-      "showRangeInProgress",
       "showProgressBar",
       "progressBarLocation",
       { name: "defaultPanelValue", tab: "data" },
@@ -673,9 +747,17 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "templateQuestionTitleLocation", tab: "questionSettings" },
       { name: "templateQuestionTitleWidth", tab: "questionSettings" },
       { name: "templateErrorLocation", tab: "questionSettings" },
+      { name: "templateVisibleIf", tab: "logic" },
       { name: "removePanelButtonLocation", tab: "layout" },
+      { name: "newPanelPosition", tab: "layout" },
+      { name: "showNumber", tab: "numbering" },
+      { name: "showQuestionNumbers", tab: "numbering" },
+      { name: "questionStartIndex", tab: "numbering" },
       { name: "keyName", tab: "validation" },
       { name: "keyDuplicationError", tab: "validation" }
+    ],
+    tabs: [
+      { name: "numbering", index: 350 }
     ]
   },
   panelbase: {
@@ -692,6 +774,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "questionTitleWidth", tab: "questionSettings" },
       { name: "questionErrorLocation", tab: "questionSettings" },
       { name: "gridLayoutColumns", tab: "questionSettings", index: 900 },
+      { name: "questionOrder", tab: "questionSettings" },
     ],
     tabs: [
       { name: "questionSettings", index: 100 },
@@ -703,7 +786,6 @@ const defaultProperties: ISurveyPropertiesDefinition = {
   panel: {
     properties: [
       "isRequired",
-      { name: "questionOrder", tab: "questionSettings" },
       { name: "innerIndent", tab: "questionSettings" },
       { name: "requiredErrorText", tab: "validation" },
       { name: "page", tab: "layout" },
@@ -727,8 +809,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "navigationTitle",
       "navigationDescription",
       "timeLimit",
-      "maxTimeToFinish",
-      { name: "questionOrder", tab: "questionSettings" },
+      { name: "questionStartIndex", tab: "questionSettings" },
       { name: "showNavigationButtons", tab: "navigation" }
     ],
     tabs: [{ name: "navigation", index: 350 }, { name: "layout", visible: false }]
@@ -743,7 +824,6 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       "cookieName",
       "widthMode",
       "width",
-      "fitToContainer",
 
       { name: "questionsOnPageMode", tab: "navigation" },
       { name: "firstPageIsStartPage", tab: "navigation" },
@@ -757,6 +837,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "progressBarLocation", tab: "navigation" },
       { name: "progressBarShowPageTitles", tab: "navigation" },
       { name: "progressBarShowPageNumbers", tab: "navigation" },
+      { name: "progressBarInheritWidthFrom", tab: "navigation" },
       { name: "showTOC", tab: "navigation" },
       { name: "tocLocation", tab: "navigation" },
       { name: "showPreviewBeforeComplete", tab: "navigation" },
@@ -785,6 +866,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "commentAreaRows", tab: "question" },
       { name: "autoGrowComment", tab: "question" },
       { name: "allowResizeComment", tab: "question" },
+      { name: "pages", tab: "pages" },
       { name: "showPageTitles", tab: "pages" },
       { name: "showPageNumbers", tab: "pages" },
       { name: "gridLayoutEnabled", tab: "pages" },
@@ -814,11 +896,6 @@ const defaultProperties: ISurveyPropertiesDefinition = {
       { name: "timeLimit", tab: "timer" },
       { name: "timeLimitPerPage", tab: "timer" },
       { name: "timerInfoMode", tab: "timer" },
-
-      { name: "maxTimeToFinish", tab: "timer" },
-      { name: "maxTimeToFinishPage", tab: "timer" },
-      { name: "showTimerPanel", tab: "timer" },
-      { name: "showTimerPanelMode", tab: "timer" },
 
       { name: "logo", tab: "logo" },
       { name: "logoPosition", tab: "logo" },
@@ -900,7 +977,7 @@ const defaultProperties: ISurveyPropertiesDefinition = {
 };
 
 export const defaultPropertyGridDefinition: ISurveyPropertyGridDefinition = {
-  autoGenerateProperties: true,
+  generateOtherTab: true,
   classes: defaultProperties
 };
 

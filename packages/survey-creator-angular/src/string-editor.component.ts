@@ -5,7 +5,7 @@ import { CreatorModelComponent } from "./creator-model.component";
 import { AngularComponentFactory } from "survey-angular-ui";
 
 @Component({
-  selector: "svc-string-edtior",
+  selector: "svc-string-editor",
   templateUrl: "./string-editor.component.html",
   styles: [":host { display: none; }"]
 })
@@ -65,7 +65,7 @@ export class StringEditorComponent extends CreatorModelComponent<StringEditorVie
   }
   onChangeHandler = (): void => {
     this.detectChanges();
-  }
+  };
   public onBlur(event: any): string {
     this.container.nativeElement.spellcheck = false;
     (<any>this.locString).__isEditing = false;

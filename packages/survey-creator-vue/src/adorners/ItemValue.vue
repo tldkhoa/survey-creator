@@ -31,12 +31,13 @@
         class="svc-item-value-controls__button svc-item-value-controls__add"
         v-key2click
         @click="adorner.add(adorner)"
-        :aria-label="undefined"
+        role="button"
+        :aria-label="adorner.tooltip"
         ><SvComponent
           :is="'sv-svg-icon'"
           :iconName="'icon-add_16x16'"
           :size="'auto'"
-          :title="undefined"
+          :title="adorner.tooltip"
         ></SvComponent
       ></span>
       <span
@@ -45,26 +46,46 @@
         v-key2click
         @click="adorner.remove(adorner)"
         @blur="adorner.onFocusOut($event)"
-        :aria-label="undefined"
+        role="button"
+        :aria-label="adorner.tooltip"
         ><SvComponent
           :is="'sv-svg-icon'"
           :iconName="'icon-remove_16x16'"
           :size="'auto'"
-          :title="undefined"
+          :title="adorner.tooltip"
         ></SvComponent
       ></span>
     </div>
     <div class="svc-item-value__item" @click="adorner.select(adorner, $event)">
       <SvComponent :is="componentName" v-bind="componentData"></SvComponent>
     </div>
+    <div v-if="adorner.canShowPanel()" class="svc-item-value-controls svc-choice-elements-button-container">
+        <span
+            role="button"
+            class="svc-item-value-controls__button svc-item-value-controls__add svc-choice-elements-button"
+            @click="adorner.togglePanel()"
+            v-key2click
+          >
+            <SvComponent
+              :is="'sv-svg-icon'"
+              :iconName="adorner.showPanel ? 'icon-collapsepanel-16x16' : 'icon-expandpanel-16x16'"
+              :size="'auto'"
+            ></SvComponent>
+          </span>
+    </div>
   </div>
+  <SvComponent
+    v-if="adorner.showPanel"
+    :is="getPanelComponentName(item.panel)"
+    v-bind="getPanelComponentData(item.panel)"
+  />
 </template>
 
 <script lang="ts" setup>
 import { SvComponent } from "survey-vue3-ui";
 import { key2ClickDirective as vKey2click } from "survey-vue3-ui";
 import { useCreatorModel } from "@/creator-model";
-import type { ItemValue, QuestionSelectBase } from "survey-core";
+import type { ItemValue, PanelModel, QuestionSelectBase } from "survey-core";
 import {
   ItemValueWrapperViewModel,
   type SurveyCreatorModel,
@@ -124,4 +145,30 @@ const adorner = useCreatorModel(
 onBeforeUnmount(() => {
   stopWatch();
 });
+
+
+const getPanelComponentName = (panel: PanelModel): string => {
+  const survey = creator.value.survey;
+  if (survey) {
+    const name = survey.getElementWrapperComponentName(panel);
+    if (name) {
+      return name;
+    }
+  }
+  return "panel";
+};
+const getPanelComponentData = (panel: PanelModel): any => {
+  const survey = creator.value.survey;
+  let data: any;
+  if (survey) {
+    data = survey.getElementWrapperComponentData(panel);
+  }
+  return {
+    componentName: "survey-panel",
+    componentData: {
+      element: panel,
+      data: data,
+    },
+  };
+};
 </script>

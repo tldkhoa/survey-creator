@@ -105,7 +105,7 @@ test("getProperty function breaks on word automatically", () => {
 test("add de localization", () => {
   const deutschStrings = {
     p: {
-      isRequired: "Wird benötigt",
+      isRequired: "Wird benötigt", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
     },
   };
   editorLocalization.locales["de"] = deutschStrings;
@@ -125,11 +125,11 @@ test("change default ('en') locale", () => {
 
 test("change string to empty string", () => {
   var enStrings = defaultStrings;
-  var prevValue = enStrings.ed.newTextItemName;
-  enStrings.ed.newTextItemName = "";
+  var prevValue = enStrings.ed.addNewQuestion;
+  enStrings.ed.addNewQuestion = "";
 
-  expect(editorLocalization.getString("ed.newTextItemName")).toEqual("");
-  enStrings.ed.newTextItemName = prevValue;
+  expect(editorLocalization.getString("ed.addNewQuestion")).toEqual("");
+  enStrings.ed.addNewQuestion = prevValue;
 });
 
 test("getPropertyNameInEditor", () => {
@@ -148,7 +148,7 @@ test("getPropertyNameInEditor, go to p, if pe is emtpy", () => {
   expect(editorLocalization.getPropertyNameInEditor("question", "isRequired2")).toEqual("some new text");
 });
 test("getPropertyValue and convertToCamelCase", () => {
-  expect(editorLocalization.getPropertyValue("progressTop")).toEqual("Panel navigator + Progress bar at the top");
+  expect(editorLocalization.getPropertyValue("file")).toEqual("Local file");
   expect(editorLocalization.convertToCamelCase("onTop")).toEqual("On top");
   expect(editorLocalization.convertToCamelCase("USD")).toEqual("USD");
   expect(editorLocalization.convertToCamelCase("USD", true)).toEqual("USD");
@@ -210,7 +210,7 @@ test("Change Creator locale property", (): any => {
   expect(tabButton.title).toEqual("Logik");
   expect(textQuestion.title).toEqual("Text");
   expect(choiceCategory.title).toEqual("Choices de");
-  expect(textQuestion.innerItem.title).toEqual("Text");
+  expect(textQuestion.locTitle.renderedHtml).toEqual("Text");
   expect(saveAction.locTitle.text).toEqual("Umfrage speichern");
   creator.selectElement(creator.survey.getQuestionByName("q2"));
   expect(creator.propertyGrid.getQuestionByName("format").title).toEqual("Format de");
@@ -221,7 +221,7 @@ test("Change Creator locale property", (): any => {
   expect(tabButton.title).toEqual("Logic");
   expect(choiceCategory.title).toEqual("Choice Questions");
   expect(textQuestion.title).toEqual("Single-Line Input");
-  expect(textQuestion.innerItem.title).toEqual("Single-Line Input");
+  expect(textQuestion.locTitle.renderedHtml).toEqual("Single-Line Input");
   expect(saveAction.title).toEqual("Save Survey");
 });
 test("Check creator license localization", (): any => {
@@ -278,13 +278,12 @@ test("Get property name from pe. based on class name", () => {
   editorLocalization.defaultLocale = "fr";
   expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titre du questionnaire");
   editorLocalization.defaultLocale = "it";
-  expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titolo");
+  expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titolo del sondaggio");
   editorLocalization.defaultLocale = "en";
 });
 test("Support preset locale strings", () => {
   editorLocalization.currentLocale = "";
   editorLocalization.defaultLocale = "en";
-  editorLocalization.reset();
   expect(editorLocalization.getString("qt.text")).toEqual("Single-Line Input");
   editorLocalization.getLocale().pe.survey.title = "Survey title";
   expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Survey title");
@@ -293,7 +292,7 @@ test("Support preset locale strings", () => {
   expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titre du questionnaire");
   editorLocalization.defaultLocale = "it";
   expect(editorLocalization.getString("qt.text")).toEqual("Testo semplice");
-  expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titolo");
+  expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titolo del sondaggio");
 
   editorLocalization.presetStrings = {
     en: { qt: { text: "Text - en preset" }, pe: { survey: { title: "Survey title - en preset" } } },
@@ -319,7 +318,7 @@ test("Support preset locale strings", () => {
   expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titre du questionnaire");
   editorLocalization.defaultLocale = "it";
   expect(editorLocalization.getString("qt.text")).toEqual("Testo semplice");
-  expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titolo");
+  expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Titolo del sondaggio");
 
   editorLocalization.defaultLocale = "";
 });
@@ -343,22 +342,22 @@ test("All properties should be in English translation", () => {
   const errors = new Array<any>();
   const englishStrings = enStrings;
   const checkPropertyDisplayName = (className: string, propertyName: string): void => {
-    if(!!englishStrings.p[propertyName]) return;
-    if(!!englishStrings.pe[propertyName]) return;
+    if (!!englishStrings.p[propertyName]) return;
+    if (!!englishStrings.pe[propertyName]) return;
     let cl: any = Serializer.findClass(className);
-    if(cl.parentName) {
-      if(!!cl.parentName && Serializer.findProperty(cl.parentName, propertyName)) return;
+    if (cl.parentName) {
+      if (!!cl.parentName && Serializer.findProperty(cl.parentName, propertyName)) return;
     }
     while(!!cl) {
       const tClass = englishStrings.pe[cl.name];
-      if(tClass && !!tClass[propertyName]) return;
+      if (tClass && !!tClass[propertyName]) return;
       cl = !!cl.parentName ? Serializer.findClass(cl.parentName) : undefined;
     }
     errors.push({ className: className, propertyName: propertyName });
   };
   classes.forEach((className) => {
     Serializer.getProperties(className).forEach((prop) => {
-      if(prop.visible !== false) {
+      if (prop.visible !== false) {
         checkPropertyDisplayName(className, prop.name);
       }
     });
@@ -373,4 +372,27 @@ test("getLocaleStrings function, Bug#6754", () => {
   expect(getLocaleStrings("en").qt.text).toEqual("Single-Line Input");
   expect(getLocaleStrings("it").qt.text).toEqual("Testo semplice");
   editorLocalization.defaultLocale = "en";
+});
+test("creator.sidebar.header.title & creator.locale, bug#7130", () => {
+  const creator = new CreatorTester({ showTranslationTab: true });
+  expect(creator.sidebar.header.title).toBe("Survey Settings");
+  creator.locale = "fr";
+  creator.JSON = {};
+  expect(creator.sidebar.header.title).toBe("Paramètres du sondage"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  creator.activeTab = "translation";
+  expect(creator.sidebar.header.title).toBe("Traduction");
+  creator.locale = "en";
+  expect(creator.sidebar.header.title).toBe("Language Settings");
+});
+test("Preset strings", () => {
+  editorLocalization.presetStrings = {
+    en: {
+      qt: { text: "Text - en preset" }, pe: { survey: { title: "Survey title - en preset" } },
+      pehelp: { panel: { description: "Some code" } } }
+  };
+  expect(editorLocalization.getString("qt.text")).toEqual("Text - en preset");
+  expect(editorLocalization.getPropertyNameInEditor("survey", "title")).toEqual("Survey title - en preset");
+  expect(editorLocalization.getPropertyHelpInEditor("panel", "description")).toEqual("Some code");
+  expect(editorLocalization.getPropertyHelpInEditor("panel", "name")).toEqual("A panel ID that is not visible to respondents.");
+  editorLocalization.presetStrings = undefined;
 });

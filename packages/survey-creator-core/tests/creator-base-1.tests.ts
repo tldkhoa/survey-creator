@@ -38,7 +38,7 @@ import { TabTranslationPlugin } from "../src/components/tabs/translation-plugin"
 import { TabLogicPlugin } from "../src/components/tabs/logic-plugin";
 import { TabJsonEditorTextareaPlugin } from "../src/components/tabs/json-editor-textarea";
 import { TabJsonEditorAcePlugin } from "../src/components/tabs/json-editor-ace";
-import { isTextInput } from "../src/creator-base";
+import { getRowWrapperComponentData, getRowWrapperComponentName, isTextInput } from "../src/creator-base";
 import { ItemValueWrapperViewModel } from "../src/components/item-value";
 
 import {
@@ -80,9 +80,9 @@ test("do not deactivate/activate tabs on selecting the active tab", (): any => {
     elements: [{ type: "text", name: "q1" }]
   };
   expect(creator.activeTab).toEqual("designer");
-  expect(creator.makeNewViewActive("preview")).toBeTruthy();
+  expect(creator.switchTab("preview")).toBeTruthy();
   creator.activeTab = "preview";
-  expect(creator.makeNewViewActive("preview")).toBeFalsy();
+  expect(creator.switchTab("preview")).toBeFalsy();
   creator.activeTab = "preview";
 });
 test("Select new added question", (): any => {
@@ -263,6 +263,7 @@ test("PageNavigatorViewModel", (): any => {
       }
     ]
   };
+  expect(model.popupModel.focusFirstInputSelector).toEqual(".svc-list__item--selected");
   expect(model.items).toHaveLength(2);
   expect(model.items[0].active).toBeTruthy();
   expect(model.items[1].active).toBeFalsy();
@@ -448,18 +449,36 @@ test("PageNavigatorViewModel bypage mode", (): any => {
   expect(model.currentPage).toEqual(pages[0]);
 
   model.items[1].action();
-  expect(model.items).toHaveLength(2);
-  expect(model.items[0].active).toBeFalsy();
-  expect(model.items[1].active).toBeTruthy();
-  expect(model.currentPage).toEqual(desigerTab.newPage);
-
-  creator.addPage(desigerTab.newPage);
   expect(model.items).toHaveLength(3);
   expect(model.items[0].active).toBeFalsy();
   expect(model.items[1].active).toBeTruthy();
   expect(model.items[2].active).toBeFalsy();
-  expect(model.currentPage).toEqual(pages[1]);
-  expect(model.items[2].data).toEqual(desigerTab.newPage);
+  expect(model.currentPage).not.toEqual(desigerTab.newPage);
+
+  creator.addPage(desigerTab.newPage);
+  expect(model.items).toHaveLength(4);
+  expect(model.items[0].active).toBeFalsy();
+  expect(model.items[1].active).toBeFalsy();
+  expect(model.items[2].active).toBeTruthy();
+  expect(model.items[3].active).toBeFalsy();
+  expect(model.currentPage).toEqual(pages[2]);
+  expect(model.items[3].data).toEqual(desigerTab.newPage);
+});
+test("PageNavigatorViewModel bypage mode - create new page on selected ghost page, Bug#7053", (): any => {
+  const creator = new CreatorTester({ pageEditMode: "bypage" });
+  creator.JSON = { pages: [{ name: "page1" }] };
+  expect(creator.survey.pages).toHaveLength(1);
+  const desigerTab = creator.getPlugin("designer").model as TabDesignerViewModel;
+  const pagesController = desigerTab.pagesController;
+  const model = new PageNavigatorViewModel(pagesController, "bypage");
+  expect(model.items).toHaveLength(2);
+  let act = model.items[1].action;
+  act && act();
+  expect(creator.survey.pages).toHaveLength(2);
+  expect(creator.selectedElementName).toEqual("page2");
+  expect(model.items).toHaveLength(3);
+  expect(model.items[0].active).toBeFalsy();
+  expect(model.items[1].active).toBeTruthy();
 });
 
 test("Creator bypage edit mode - add question to a new page", (): any => {
@@ -677,6 +696,40 @@ test("Update expressions on deleting a panel with questions", (): any => {
   );
   creator.deleteElement(<Base>(<any>creator.survey.getPanelByName("panel1")));
   expect(creator.survey.getQuestionByName("question1").visibleIf).toBeFalsy();
+});
+test("Clear trigger references (setToName, fromName, gotoName) when referenced question is deleted, Bug#7661", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      {
+        elements: [
+          { type: "boolean", name: "question1" },
+          { type: "boolean", name: "question2" },
+          { type: "dropdown", name: "question3", choices: ["Item 1", "Item 2"] }
+        ]
+      }
+    ],
+    triggers: [
+      { type: "setvalue", expression: "{question1} = true", setToName: "question3", setValue: "Item 1" },
+      { type: "setvalue", expression: "{question2} = false", setToName: "question3", setValue: "Item 2" },
+      { type: "setvalue", expression: "{question1} = true", setToName: "question2", setValue: true },
+      { type: "copyvalue", expression: "{question1} = true", setToName: "question2", fromName: "question3" },
+      { type: "copyvalue", expression: "{question1} = true", setToName: "question3", fromName: "question2" },
+      { type: "skip", expression: "{question1} = true", gotoName: "question3" },
+      { type: "skip", expression: "{question2} = true", gotoName: "question2" }
+    ]
+  };
+  creator.deleteElement(creator.survey.getQuestionByName("question3"));
+  expect(creator.survey.triggers).toHaveLength(7);
+  expect((<any>creator.survey.triggers[0]).setToName).toBeFalsy();
+  expect((<any>creator.survey.triggers[1]).setToName).toBeFalsy();
+  expect((<any>creator.survey.triggers[2]).setToName).toBe("question2");
+  expect((<any>creator.survey.triggers[3]).setToName).toBe("question2");
+  expect((<any>creator.survey.triggers[3]).fromName).toBeFalsy();
+  expect((<any>creator.survey.triggers[4]).setToName).toBeFalsy();
+  expect((<any>creator.survey.triggers[4]).fromName).toBe("question2");
+  expect((<any>creator.survey.triggers[5]).gotoName).toBeFalsy();
+  expect((<any>creator.survey.triggers[6]).gotoName).toBe("question2");
 });
 test("Update expressions on deleting a page with questions", (): any => {
   const creator = new CreatorTester();
@@ -998,9 +1051,9 @@ test("fast copy tests, copy a question and check the index", (): any => {
       { type: "text", name: "question1" },
       { type: "text", name: "question2", startWithNewLine: false },
       { type: "text", name: "question3" }
-    ], showQuestionNumbers: "on"
+    ], showQuestionNumbers: true
   };
-  creator.fastCopyQuestion(creator.survey.getQuestionByName("question1"));
+  creator.copyQuestion(creator.survey.getQuestionByName("question1"));
   expect(creator.survey.pages[0].questions).toHaveLength(4);
   const question = creator.survey.getQuestionByName("question4");
   expect(question.startWithNewLine).toBeFalsy();
@@ -1012,9 +1065,9 @@ test("fast copy tests, copy a question and check the index", (): any => {
       { type: "text", name: "question1" },
       { type: "text", name: "question2" },
       { type: "text", name: "question3" }
-    ], showQuestionNumbers: "on"
+    ], showQuestionNumbers: true
   };
-  creator.fastCopyQuestion(creator.survey.getQuestionByName("question1"));
+  creator.copyQuestion(creator.survey.getQuestionByName("question1"));
   expect(creator.survey.pages[0].questions).toHaveLength(4);
   expect(creator.survey.getQuestionByName("question4")).toBeTruthy();
   expect(creator.survey.getQuestionByName("question4").visibleIndex).toEqual(1);
@@ -1042,11 +1095,23 @@ test("fast copy from paneldynamic", (): any => {
     ]
   };
   expect(creator.survey.getQuestionByName("question1").template.elements.length).toEqual(1);
-  creator.fastCopyQuestion(creator.survey.getQuestionByName("question1").template.elements[0]);
+  creator.copyQuestion(creator.survey.getQuestionByName("question1").template.elements[0]);
   expect(creator.survey.pages[0].questions).toHaveLength(1);
   expect(creator.survey.getQuestionByName("question3")).toBeTruthy();
   expect(creator.survey.getQuestionByName("question1").template.elements.length).toEqual(2);
   expect(creator.survey.getQuestionByName("question1").template.elements[1].name).toEqual("question3");
+});
+test("fast copy tests, fastCopyQuestion method (obsolete)", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      { type: "text", name: "question1" },
+      { type: "text", name: "question2" },
+      { type: "text", name: "question3" }
+    ], showQuestionNumbers: true
+  };
+  creator.fastCopyQuestion(creator.survey.getQuestionByName("question1"));
+  expect(creator.survey.pages[0].questions).toHaveLength(4);
 });
 test("Page duplicate action, copy a page and check the index", (): any => {
   const creator = new CreatorTester();
@@ -1078,6 +1143,33 @@ test("Page duplicate action, copy a page and check the index", (): any => {
   expect(creator.survey.pages[1].elements).toHaveLength(3);
   expect(creator.survey.pages[1].elements[0].name).toEqual("question5");
   expect(creator.survey.pages[1].elements[2].name).toEqual("question7");
+});
+test("Page duplicate, the new created page should be selected and styled as selected, Bug#7846", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      {
+        elements: [{ type: "text", name: "question1" }]
+      }
+    ]
+  };
+  expect(creator.survey.pages).toHaveLength(1);
+  const pageModel = new PageAdorner(creator, creator.survey.pages[0]);
+  creator.selectElement(creator.survey.pages[0]);
+
+  const action = creator.getActionBarItemByActions(
+    pageModel.actionContainer.actions,
+    "duplicate"
+  );
+  action.action();
+
+  expect(creator.survey.pages).toHaveLength(2);
+  const newPage = creator.survey.pages[1];
+  expect(creator.selectedElementName).toEqual(newPage.name);
+
+  const newPageModel = new PageAdorner(creator, newPage);
+  expect(newPageModel.isSelected).toBeTruthy();
+  expect(newPageModel.css).toContain("svc-page__content--selected");
 });
 test("Page duplicate and add new page, check name", (): any => {
   const creator = new CreatorTester();
@@ -1297,6 +1389,26 @@ test("Convert text question into single matrix", (): any => {
   expect(el.columns[0].value).toEqual("Column 1");
   expect(el.rows).toHaveLength(2);
   expect(el.rows[0].value).toEqual("Row 1");
+});
+test("Add panel after converting a panel into html generates a unique name, Bug#7793", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      { type: "panel", name: "panel1" },
+      { type: "panel", name: "panel2" },
+      { type: "panel", name: "panel3" }
+    ]
+  };
+  creator.selectElement(creator.survey.getPanelByName("panel3"));
+  creator.convertCurrentQuestion("html");
+  const htmlQuestion = <Question>creator.selectedElement;
+  expect(htmlQuestion.getType()).toEqual("html");
+  expect(htmlQuestion.name).toEqual("panel3");
+
+  creator.clickToolboxItem({ type: "panel" });
+  const panels = creator.survey.getAllPanels();
+  expect(panels).toHaveLength(3);
+  expect(panels[2].name).toEqual("panel4");
 });
 test("Question type selector", (): any => {
   surveySettings.animationEnabled = false;
@@ -1617,7 +1729,7 @@ test("getQuestionContentWrapperComponentName for component", (): any => {
     elementsJSON: [{ type: "rating", name: "rate1" }]
   });
   const creator = new CreatorTester();
-  const survey = creator.createSurvey({ questions: [{ type: "test", name: "q1" }] });
+  const survey = creator.createSurvey({ elements: [{ type: "test", name: "q1" }] });
   const qCustom = <QuestionCompositeModel>survey.getAllQuestions()[0];
   const q = qCustom.contentPanel.questions[0];
   expect(q.name).toBe("rate1");
@@ -1651,13 +1763,19 @@ test("getElementWrapperComponentName for inner component elements", () => {
           {
             "type": "text",
             "name": "question3"
-          }
+          },
+          {
+            type: "panel",
+            name: "panel4",
+            title: "Panel",
+            elements: [{ "type": "text", "name": "question5" }],
+          },
         ]
       }
     });
   const creator = new CreatorTester();
   const survey = creator.createSurvey({
-    questions: [{
+    elements: [{
       "type": "mypanel",
       "name": "question1"
     }]
@@ -1668,34 +1786,24 @@ test("getElementWrapperComponentName for inner component elements", () => {
 
   const panel = q.panels[0] as PanelModel;
   const question = panel.questions[0] as QuestionTextModel;
+  const innerPanel = panel.elements[1] as PanelModel;
 
   expect(getElementWrapperComponentName(qCustom, "", false)).toEqual("svc-question");
   expect(getElementWrapperComponentName(q, "", false)).toEqual(undefined);
   expect(getElementWrapperComponentName(panel, "", false)).toEqual(undefined);
   expect(getElementWrapperComponentName(question, "", false)).toEqual(undefined);
+  expect(getElementWrapperComponentName(innerPanel, "", false)).toEqual(undefined);
+  expect(panel.rows.length).toEqual(2);
+  expect(getElementWrapperComponentName(panel.rows[0], "", false)).toEqual(undefined);
+  expect(getRowWrapperComponentName(panel.rows[0])).toEqual(undefined);
+  expect(getRowWrapperComponentData(panel.rows[0], creator)).toEqual(null);
+  expect(innerPanel.rows.length).toEqual(1);
+  expect(getElementWrapperComponentName(innerPanel.rows[0], "", false)).toEqual(undefined);
+  expect(getRowWrapperComponentName(innerPanel.rows[0])).toEqual(undefined);
+  expect(getRowWrapperComponentData(innerPanel.rows[0], creator)).toEqual(null);
   ComponentCollection.Instance.clear();
 });
 
-test("isStringEditable", (): any => {
-  expect(isStringEditable({ isContentElement: true }, "")).toBeFalsy();
-  expect(isStringEditable({}, "")).toBeTruthy();
-  expect(
-    isStringEditable({ isEditableTemplateElement: true }, "")
-  ).toBeTruthy();
-  expect(
-    isStringEditable(
-      { isContentElement: true, isEditableTemplateElement: true },
-      ""
-    )
-  ).toBeTruthy();
-});
-test("isStringEditable for matrix dynamic", (): any => {
-  const matrix = new QuestionMatrixDynamicModel("q1");
-  matrix.addColumn("col1");
-  matrix.rowCount = 1;
-  expect(isStringEditable(matrix.columns[0].templateQuestion, "")).toBeTruthy();
-  expect(isStringEditable(matrix.visibleRows[0].cells[0].question, "")).toBeFalsy();
-});
 test("Test plug-ins in creator", (): any => {
   const creator = new CreatorTester({
     showTranslationTab: true,
@@ -1708,7 +1816,7 @@ test("Test plug-ins in creator", (): any => {
   expect(designerPlugin.model).toBeTruthy();
   const testPlugin = <TabTestPlugin>creator.getPlugin("preview");
   expect(testPlugin.model).toBeFalsy();
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(designerPlugin.model).toBeFalsy();
   expect(testPlugin.model).toBeTruthy();
   const logicPlugin = <TabLogicPlugin>creator.getPlugin("logic");
@@ -1718,15 +1826,15 @@ test("Test plug-ins in creator", (): any => {
   expect(logicPlugin.model).toBeFalsy();
   expect(translationPlugin.model).toBeFalsy();
 
-  creator.makeNewViewActive("logic");
+  creator.switchTab("logic");
   expect(testPlugin.model).toBeFalsy();
   expect(logicPlugin.model).toBeTruthy();
-  creator.makeNewViewActive("translation");
+  creator.switchTab("translation");
   expect(logicPlugin.model).toBeFalsy();
   expect(translationPlugin.model).toBeTruthy();
-  creator.makeNewViewActive("embed");
+  creator.switchTab("embed");
   expect(translationPlugin.model).toBeFalsy();
-  creator.makeNewViewActive("designer");
+  creator.switchTab("designer");
   expect(designerPlugin.model).toBeTruthy();
 });
 test("Test plug-ins JSON-Text in creator", (): any => {
@@ -1738,10 +1846,10 @@ test("Test plug-ins JSON-Text in creator", (): any => {
   expect(designerPlugin.model).toBeTruthy();
   const textPlugin = <TabJsonEditorTextareaPlugin>creator.getPlugin("json");
   expect(textPlugin.model).toBeFalsy();
-  creator.makeNewViewActive("json");
+  creator.switchTab("json");
   expect(textPlugin.model).toBeTruthy();
   expect(designerPlugin.model).toBeFalsy();
-  creator.makeNewViewActive("designer");
+  creator.switchTab("designer");
   expect(designerPlugin.model).toBeTruthy();
   expect(textPlugin.model).toBeFalsy();
 });
@@ -1755,7 +1863,7 @@ test("Test plug-ins JSON-Text in creator, autosave", (): any => {
     ]
   };
   creator.JSON = json;
-  creator.isAutoSave = true;
+  creator.autoSaveEnabled = true;
   let counter = 0;
   let changedType;
   creator.onModified.add((sender, options) => {
@@ -1765,15 +1873,15 @@ test("Test plug-ins JSON-Text in creator, autosave", (): any => {
   expect(creator.viewType).toEqual("designer");
   const textPlugin = <TabJsonEditorTextareaPlugin>creator.getPlugin("json");
   expect(textPlugin.model).toBeFalsy();
-  creator.makeNewViewActive("json");
+  creator.switchTab("json");
   expect(textPlugin.model).toBeTruthy();
-  creator.makeNewViewActive("designer");
+  creator.switchTab("designer");
   expect(counter).toEqual(0);
-  creator.makeNewViewActive("json");
+  creator.switchTab("json");
   json.pages[0].elements[0].name = "question1";
   textPlugin.model.text = JSON.stringify(json);
   textPlugin.model.isJSONChanged = true;
-  creator.makeNewViewActive("designer");
+  creator.switchTab("designer");
   expect(creator.survey.getAllQuestions()[0].name).toEqual("question1");
   expect(counter).toEqual(1);
   expect(changedType).toEqual("JSON_EDITOR");
@@ -1792,10 +1900,10 @@ test("Test plug-ins JSON-Ace in creator", (): any => {
   expect(designerPlugin.model).toBeTruthy();
   const textPlugin = <TabJsonEditorAcePlugin>creator.getPlugin("json");
   expect(textPlugin.model).toBeFalsy();
-  creator.makeNewViewActive("json");
+  creator.switchTab("json");
   expect(textPlugin.model).toBeTruthy();
   expect(designerPlugin.model).toBeFalsy();
-  creator.makeNewViewActive("designer");
+  creator.switchTab("designer");
   expect(designerPlugin.model).toBeTruthy();
   expect(textPlugin.model).toBeFalsy();
   TabJsonEditorAcePlugin.hasAceEditor = oldFunc;
@@ -1828,10 +1936,10 @@ test("Test plug-ins check order change viewtype and activate/deactivate", (): an
     }
   });
 
-  creator.makeNewViewActive("one");
+  creator.switchTab("one");
   expect(result).toBe("one-activate");
 
-  creator.makeNewViewActive("two");
+  creator.switchTab("two");
   expect(result).toBe("one-activate+one-deactivate+two-activate");
 
 });
@@ -1953,6 +2061,30 @@ test("set showSidebar is equivalent to action", (): any => {
   expect(creator.sidebar.collapsedManually).toBeTruthy();
   expect(creator.sidebar.expandedManually).toBeFalsy();
 });
+test("set showSidebar in init and check manual flags", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      {
+        elements: [
+          {
+            type: "text",
+            name: "question1"
+          }
+        ]
+      }
+    ]
+  };
+
+  expect(creator.showSidebar).toBeTruthy();
+  expect(creator.sidebar.collapsedManually).toBeFalsy();
+  expect(creator.sidebar.expandedManually).toBeFalsy();
+
+  creator.showSidebar = true;
+  expect(creator.showSidebar).toBeTruthy();
+  expect(creator.sidebar.collapsedManually).toBeFalsy();
+  expect(creator.sidebar.expandedManually).toBeTruthy();
+});
 test("Show/hide property grid by collapse/expand actions", (): any => {
   const creator = new CreatorTester();
   creator.propertyGridNavigationMode = "accordion";
@@ -2016,7 +2148,7 @@ test("Hide property grid is always visible in flyoutMode", (): any => {
 });
 
 test("Check property grid expand action is always last", (): any => {
-  const creator = new CreatorTester();
+  const creator = new CreatorTester({ propertyGridNavigationMode: "accordion" });
   creator.JSON = {
     pages: [
       {
@@ -2030,6 +2162,8 @@ test("Check property grid expand action is always last", (): any => {
     ]
   };
 
+  creator.setShowSidebar(false);
+  creator.toolbar.flushUpdates();
   const index = creator.toolbar.renderedActions.length - 1;
   expect(creator.toolbar.renderedActions[index].id).toEqual("svd-grid-expand");
   creator.toolbarItems.push(new Action({
@@ -2038,6 +2172,7 @@ test("Check property grid expand action is always last", (): any => {
     title: "Test action",
     action: function () { }
   }));
+  creator.toolbar.flushUpdates();
   expect(creator.toolbar.renderedActions[index].id).toEqual("test-action");
   expect(creator.toolbar.renderedActions[index + 1].id).toEqual("svd-grid-expand");
 });
@@ -2071,6 +2206,21 @@ test("Show survey in property grid on deleting last page", (): any => {
   creator.deleteCurrentElement();
   expect(creator.selectedElementName).toEqual("survey");
 });
+test("deleteCurrentElement should not crash when survey is selected, Bug#7724", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      { elements: [{ type: "text", name: "question1" }] },
+      { elements: [{ type: "text", name: "question2" }] }
+    ]
+  };
+  creator.selectElement(creator.survey.pages[0]);
+  creator.deleteCurrentElement();
+  creator.deleteCurrentElement();
+  expect(creator.selectedElementName).toEqual("survey");
+  creator.deleteCurrentElement();
+  expect(creator.selectedElementName).toEqual("survey");
+});
 test("Test TabDesignerViewModel.pageCount - reactive", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -2092,7 +2242,7 @@ test("PageAdorner and onElementAllowOperations", (): any => {
   };
   creator.survey.addNewPage("page2");
   creator.onElementAllowOperations.add((sender, options) => {
-    if (options.obj.isPage) {
+    if (options.element.isPage) {
       options.allowDelete = sender.survey.pageCount > 1;
     }
   });
@@ -2113,10 +2263,10 @@ test("PageAdorner and onElementAllowOperations, allowEdit", (): any => {
   creator.survey.addNewPage("page2");
   creator.onElementAllowOperations.add((sender, options) => {
     let page = null;
-    if (options.obj.isPage) {
-      page = options.obj;
+    if (options.element.isPage) {
+      page = options.element;
     } else {
-      page = options.obj.page;
+      page = options.element.page;
     }
     if (!!page) {
       const isFirstPage = sender.survey.pages.indexOf(page) === 0;
@@ -2161,7 +2311,7 @@ test("PageAdorner and onElementAllowOperations, allowExpandCollapse", (): any =>
     ]
   };
   creator.onElementAllowOperations.add((sender, options) => {
-    options.allowExpandCollapse = (options.obj as SurveyElement).name == "page2";
+    options.allowExpandCollapse = (options.element as SurveyElement).name == "page2";
   });
   const pageModel1 = new PageAdorner(creator, creator.survey.pages[0]);
   const pageModel2 = new PageAdorner(creator, creator.survey.pages[1]);
@@ -2207,10 +2357,10 @@ test("QuestionAdornerViewModel and onElementAllowOperations", (): any => {
   };
   creator.survey.addNewPage("page2");
   creator.onElementAllowOperations.add((sender, options) => {
-    if (options.obj.isQuestion) {
-      options.allowChangeType = options.obj.getType() !== "comment";
-      options.allowChangeRequired = options.obj.getType() !== "text";
-      options.allowChangeInputType = options.obj.name !== "q1";
+    if (options.element.isQuestion) {
+      options.allowChangeType = options.element.getType() !== "comment";
+      options.allowChangeRequired = options.element.getType() !== "text";
+      options.allowChangeInputType = options.element.name !== "q1";
     }
   });
   const q1Model = new QuestionAdornerViewModel(creator, creator.survey.getAllQuestions()[0], undefined);
@@ -2246,7 +2396,7 @@ test("QuestionAdornerViewModel and onElementAllowOperations, allowExpandCollapse
   };
   creator.survey.addNewPage("page2");
   creator.onElementAllowOperations.add((sender, options) => {
-    options.allowExpandCollapse = (options.obj as Question).name === "q1";
+    options.allowExpandCollapse = (options.element as Question).name === "q1";
   });
   const q1Model = new QuestionAdornerViewModel(creator, creator.survey.getAllQuestions()[0], undefined);
   const q2Model = new QuestionAdornerViewModel(creator, creator.survey.getAllQuestions()[1], undefined);
@@ -2300,7 +2450,7 @@ test("QuestionAdornerViewModel and onElementAllowOperations on new elements", ()
     ]
   };
   creator.onElementAllowOperations.add((sender, options) => {
-    if (options.obj.isQuestion) {
+    if (options.element.isQuestion) {
       options.allowChangeType = false;
       options.allowChangeRequired = false;
     }
@@ -2333,7 +2483,7 @@ test("ConvertTo, show the current question type selected", (): any => {
     undefined
   );
   const items = questionModel.getConvertToTypesActions();
-  expect(items).toHaveLength(21);
+  expect(items).toHaveLength(22);
   expect(items[0].id).toEqual("radiogroup");
   const popup = questionModel.getActionById("convertTo").popupModel;
   expect(popup).toBeTruthy();
@@ -2363,7 +2513,7 @@ test("ConvertTo, show it for a panel", (): any => {
     undefined
   );
   const items = panelModel.getConvertToTypesActions();
-  expect(items).toHaveLength(21);
+  expect(items).toHaveLength(22);
   const popup = panelModel.getActionById("convertTo").popupModel;
   const popupViewModel = new PopupDropdownViewModel(popup); // need for popupModel.onShow
   expect(popup).toBeTruthy();
@@ -2375,7 +2525,7 @@ test("ConvertTo, show it for a panel", (): any => {
   creator.convertCurrentQuestion("paneldynamic");
   expect((<any>creator.selectedElement).getType()).toEqual("paneldynamic");
 });
-test("ConvertTo & addNewQuestion for panel & maxNestedPanels ", (): any => {
+test("ConvertTo & addNewQuestion for panel & maxNestedPanels (obsolete)", (): any => {
   const creator = new CreatorTester({ maxNestedPanels: 0 });
   creator.JSON = {
     elements: [
@@ -2406,44 +2556,83 @@ test("ConvertTo & addNewQuestion for panel & maxNestedPanels ", (): any => {
   const panel5 = creator.survey.getPanelByName("panel5");
   const panel6 = creator.survey.getQuestionByName("panel6");
   const itemCount = creator.getAvailableToolboxItems().length;
+  expect(itemCount).toBe(22);
   const panel6Model = new QuestionAdornerViewModel(creator, panel6, undefined);
   const panel5Model = new QuestionAdornerViewModel(creator, panel5, undefined);
   expect(creator.getAvailableToolboxItems(panel5)).toHaveLength(itemCount);
   expect(creator.getAvailableToolboxItems(panel6)).toHaveLength(itemCount);
   creator.maxNestedPanels = 3;
   expect(creator.dragDropSurveyElements.maxNestedPanels).toBe(3);
-  expect(creator.getAvailableToolboxItems(panel5)).toHaveLength(itemCount);
-  expect(creator.getAvailableToolboxItems(panel6)).toHaveLength(itemCount);
-  expect(panel6Model.getConvertToTypesActions()).toHaveLength(itemCount);
-  expect(panel5Model.getConvertToTypesActions()).toHaveLength(21);
-  creator.maxNestedPanels = 2;
-  expect(creator.dragDropSurveyElements.maxNestedPanels).toBe(2);
+  expect(creator.getAvailableToolboxItems(panel5, false)).toHaveLength(itemCount);
+  expect(creator.getAvailableToolboxItems(panel6, false)).toHaveLength(itemCount);
   expect(creator.getAvailableToolboxItems(panel5)).toHaveLength(itemCount - 1);
   expect(creator.getAvailableToolboxItems(panel6)).toHaveLength(itemCount);
-  expect(creator.getAvailableToolboxItems(panel3)).toHaveLength(itemCount);
+  expect(panel6Model.getConvertToTypesActions()).toHaveLength(itemCount);
+  expect(panel5Model.getConvertToTypesActions()).toHaveLength(22);
+  creator.maxNestedPanels = 2;
+  expect(creator.dragDropSurveyElements.maxNestedPanels).toBe(2);
+  expect(creator.getAvailableToolboxItems(panel5, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel6, false)).toHaveLength(itemCount);
+  expect(creator.getAvailableToolboxItems(panel5)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel6)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel3, false)).toHaveLength(itemCount);
+  expect(creator.getAvailableToolboxItems(panel4, false)).toHaveLength(itemCount);
+  expect(creator.getAvailableToolboxItems(panel3)).toHaveLength(itemCount - 1);
   expect(creator.getAvailableToolboxItems(panel4)).toHaveLength(itemCount);
   expect(creator.getAvailableToolboxItems(panel2)).toHaveLength(itemCount);
   expect(creator.getAvailableToolboxItems(panel1)).toHaveLength(itemCount);
   creator.maxNestedPanels = 1;
   expect(creator.dragDropSurveyElements.maxNestedPanels).toBe(1);
+  expect(creator.getAvailableToolboxItems(panel5, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel6, false)).toHaveLength(itemCount - 1);
   expect(creator.getAvailableToolboxItems(panel5)).toHaveLength(itemCount - 1);
   expect(creator.getAvailableToolboxItems(panel6)).toHaveLength(itemCount - 1);
-  expect(creator.getAvailableToolboxItems(panel3)).toHaveLength(itemCount - 1);
-  expect(creator.getAvailableToolboxItems(panel4)).toHaveLength(itemCount);
-  expect(creator.getAvailableToolboxItems(panel2)).toHaveLength(itemCount);
-  expect(creator.getAvailableToolboxItems(panel1)).toHaveLength(itemCount);
-  expect(creator.getAvailableToolboxItems()).toHaveLength(itemCount);
-  creator.maxNestedPanels = 0;
-  expect(creator.dragDropSurveyElements.maxNestedPanels).toBe(0);
-  expect(creator.getAvailableToolboxItems(panel5)).toHaveLength(itemCount - 1);
-  expect(creator.getAvailableToolboxItems(panel6)).toHaveLength(itemCount - 1);
-  expect(panel6Model.getConvertToTypesActions()).toHaveLength(itemCount - 1);
-  expect(panel5Model.getConvertToTypesActions()).toHaveLength(21);
+  expect(creator.getAvailableToolboxItems(panel3, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel4, false)).toHaveLength(itemCount);
   expect(creator.getAvailableToolboxItems(panel3)).toHaveLength(itemCount - 1);
   expect(creator.getAvailableToolboxItems(panel4)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel1, false)).toHaveLength(itemCount);
+  expect(creator.getAvailableToolboxItems(panel2, false)).toHaveLength(itemCount);
   expect(creator.getAvailableToolboxItems(panel1)).toHaveLength(itemCount - 1);
   expect(creator.getAvailableToolboxItems(panel2)).toHaveLength(itemCount);
   expect(creator.getAvailableToolboxItems()).toHaveLength(itemCount);
+  creator.maxNestedPanels = 0;
+  expect(creator.dragDropSurveyElements.maxNestedPanels).toBe(0);
+  expect(creator.getAvailableToolboxItems(panel5, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel6, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel5)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel6)).toHaveLength(itemCount - 1);
+  expect(panel6Model.getConvertToTypesActions()).toHaveLength(itemCount - 1);
+  expect(panel5Model.getConvertToTypesActions()).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel3, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel4, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel3)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel4)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel1, false)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel2, false)).toHaveLength(itemCount);
+  expect(creator.getAvailableToolboxItems(panel1)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems(panel2)).toHaveLength(itemCount - 1);
+  expect(creator.getAvailableToolboxItems()).toHaveLength(itemCount);
+});
+
+test("ConvertTo & addNewQuestion for panel & toolboxitem.showInToolboxOnly attribute", (): any => {
+  const creator = new CreatorTester();
+  const itemCount = creator.getAvailableToolboxItems().length;
+  creator.toolbox.addItem({
+    name: "text2",
+    title: "Text2",
+    iconName: "icon-text",
+    json: { type: "text", name: "question1" }
+  });
+  expect(creator.getAvailableToolboxItems()).toHaveLength(itemCount + 1);
+  creator.toolbox.addItem({
+    name: "text3",
+    title: "Text3",
+    iconName: "icon-text",
+    showInToolboxOnly: true,
+    json: { type: "text", name: "question1" }
+  });
+  expect(creator.getAvailableToolboxItems()).toHaveLength(itemCount + 1);
 });
 
 test("ConvertTo & addNewQuestion refresh items", (): any => {
@@ -2472,21 +2661,21 @@ test("ConvertTo & addNewQuestion refresh items", (): any => {
   expect(questionTypeSelectorListModel.actions.length).toBe(0);
 
   convertToAction.popupModel.show();
-  expect(convertToAction.data.actions.length).toBe(21);
+  expect(convertToAction.data.actions.length).toBe(22);
   convertToAction.popupModel.hide();
 
   questionTypeSelectorModel.popupModel.show();
-  expect(questionTypeSelectorListModel.actions.length).toBe(21);
+  expect(questionTypeSelectorListModel.actions.length).toBe(22);
   questionTypeSelectorModel.popupModel.hide();
 
   pageModel.addNewQuestion("text", "q2");
 
   convertToAction.popupModel.show();
-  expect(convertToAction.data.actions.length).toBe(20);
+  expect(convertToAction.data.actions.length).toBe(21);
   convertToAction.popupModel.hide();
 
   questionTypeSelectorModel.popupModel.show();
-  expect(questionTypeSelectorListModel.actions.length).toBe(20);
+  expect(questionTypeSelectorListModel.actions.length).toBe(21);
   questionTypeSelectorModel.popupModel.hide();
 
   const q2AdornerModel = new QuestionAdornerViewModel(creator, creator.survey.getQuestionByName("q2"), undefined);
@@ -2532,7 +2721,7 @@ test("ConvertTo separators", (): any => {
     undefined
   );
   const items = questionModel.getConvertToTypesActions();
-  expect(items).toHaveLength(21);
+  expect(items).toHaveLength(22);
   expect(items.filter(i => i.id == "text")[0].needSeparator).toBeTruthy();
   expect(items.filter(i => i.id == "comment")[0].needSeparator).toBeFalsy();
   expect(items.filter(i => i.id == "multipletext")[0].needSeparator).toBeFalsy();
@@ -2547,7 +2736,7 @@ test("ConvertTo separators", (): any => {
     undefined
   );
   const items2 = panelModel.getConvertToTypesActions();
-  expect(items2).toHaveLength(21);
+  expect(items2).toHaveLength(22);
 });
 test("convertInputType, change inputType for a text question", (): any => {
   surveySettings.animationEnabled = false;
@@ -2619,6 +2808,39 @@ test("convertInputType, hide it for readOnly creator", (): any => {
   questionModel = new QuestionAdornerViewModel(creator, creator.selectQuestionByName("q2"), undefined);
   expect(questionModel.getActionById("convertInputType").visible).toBeFalsy();
 });
+test("convertInputType styles with event", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      { type: "rating", name: "q1" },
+      { type: "text", name: "q2" },
+      { type: "boolean", name: "q3" },
+    ]
+  };
+
+  creator.onElementGetActions.add((sender, options) => {
+    if (options.element.getType() === "rating") {
+      const convertInputTypeActionIndex = options.actions.findIndex(
+        (x) => x.id === "convertInputType"
+      );
+      if (!!convertInputTypeActionIndex) {
+        options.actions.splice(convertInputTypeActionIndex, 1);
+      }
+    }
+  });
+
+  let questionModel = new QuestionAdornerViewModel(creator, creator.selectQuestionByName("q1"), undefined);
+  expect(questionModel.getActionById("convertTo").css.indexOf("svc-dropdown-action--convertTo") > -1).toBeTruthy();
+  expect(questionModel.getActionById("convertTo").css.indexOf("svc-dropdown-action--convertTo-last") > -1).toBeTruthy();
+  questionModel = new QuestionAdornerViewModel(creator, creator.selectQuestionByName("q2"), undefined);
+  expect(questionModel.getActionById("convertTo").css.indexOf("svc-dropdown-action--convertTo") > -1).toBeTruthy();
+  expect(questionModel.getActionById("convertTo").css.indexOf("svc-dropdown-action--convertTo-last") > -1).toBeFalsy();
+  expect(questionModel.getActionById("convertInputType").css.indexOf("svc-dropdown-action--convertTo") > -1).toBeTruthy();
+  expect(questionModel.getActionById("convertInputType").css.indexOf("svc-dropdown-action--convertTo-last") > -1).toBeTruthy();
+  questionModel = new QuestionAdornerViewModel(creator, creator.selectQuestionByName("q3"), undefined);
+  expect(questionModel.getActionById("convertTo").css.indexOf("svc-dropdown-action--convertTo") > -1).toBeTruthy();
+  expect(questionModel.getActionById("convertTo").css.indexOf("svc-dropdown-action--convertTo-last") > -1).toBeTruthy();
+});
 test("convertInputType, check locale", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -2632,6 +2854,31 @@ test("convertInputType, check locale", (): any => {
   const action: any = questionModel.getActionById("convertInputType");
   expect(action.data.locOwner.locale).toBe("de");
 });
+test("convertTo & convertInputType, check search input is focused", (): any => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester();
+  creator.JSON = { elements: [{ type: "text", name: "q1" },] };
+  const question = creator.survey.getQuestionByName("q1");
+  creator.selectElement(question);
+  const questionModel = new QuestionAdornerViewModel(creator, question, undefined);
+  const convertToAction = questionModel.getActionById("convertTo");
+  const convertInputTypeAction = questionModel.getActionById("convertInputType");
+
+  expect(convertToAction).toBeTruthy();
+  expect(convertInputTypeAction).toBeTruthy();
+
+  let popupModel = convertToAction.popupModel;
+  let popupViewModel = new PopupDropdownViewModel(popupModel); // need for popupModel.onShow
+  expect(popupModel).toBeTruthy();
+  popupModel.show();
+  expect(popupModel.isFocusedContent).toBeTruthy();
+
+  popupModel = convertInputTypeAction.popupModel;
+  popupViewModel = new PopupDropdownViewModel(popupModel); // need for popupModel.onShow
+  expect(popupModel).toBeTruthy();
+  popupModel.show();
+  expect(popupModel.isFocusedContent).toBeTruthy();
+});
 test("change locale & creator.sidebar.hasVisiblePages", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -2644,13 +2891,13 @@ test("change locale & creator.sidebar.hasVisiblePages", (): any => {
   creator.locale = "de";
   expect(creator.sidebar.hasVisiblePages).toBeTruthy();
 });
-test("QuestionAdornerViewModel for selectbase and creator.minimumChoicesCount", (): any => {
+test("QuestionAdornerViewModel for selectbase and creator.minChoices", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
     elements: [{ type: "checkbox", name: "q1", choices: ["item1", "item2"] }]
   };
   const q1 = <QuestionCheckboxModel>creator.survey.getAllQuestions()[0];
-  creator.minimumChoicesCount = 2;
+  creator.minChoices = 2;
   let itemValue = new ItemValueWrapperViewModel(creator, q1, q1.choices[0]);
   expect(itemValue.allowRemove).toBeFalsy();
   q1.choices.push(new ItemValue("item3"));
@@ -2658,13 +2905,13 @@ test("QuestionAdornerViewModel for selectbase and creator.minimumChoicesCount", 
   q1.choices.splice(2, 1);
   expect(itemValue.allowRemove).toBeFalsy();
 });
-test("QuestionAdornerViewModel for selectbase and creator.maximumChoicesCount", (): any => {
+test("QuestionAdornerViewModel for selectbase and creator.maxChoices", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
     elements: [{ type: "checkbox", name: "q1", choices: ["item1", "item2"] }]
   };
   const q1 = <QuestionCheckboxModel>creator.survey.getAllQuestions()[0];
-  creator.maximumChoicesCount = 3;
+  creator.maxChoices = 3;
   const q1Model = new QuestionAdornerViewModel(creator, q1, undefined);
   expect(q1.visibleChoices).toHaveLength(2 + 4);
   q1.choices.push(new ItemValue("item3"));
@@ -2688,7 +2935,7 @@ test("QuestionAdornerViewModel for selectbase and creator.onItemValueAdded", ():
     elements: [{ type: "radiogroup", name: "q1", choices: ["item1", "item2"] }]
   };
   creator.onItemValueAdded.add((sender, options) => {
-    options.newItem.text = options.obj.getType() + ":" + options.propertyName + ","
+    options.newItem.text = options.element.getType() + ":" + options.propertyName + ","
       + options.newItem.value + "," + options.itemValues.length.toString();
 
   });
@@ -2719,7 +2966,7 @@ test("Modify property editor settings on event", (): any => {
   const creator = new CreatorTester();
   creator.onPropertyEditorCreated.add((sender, options) => {
     if (
-      options.obj.getType() == "text" &&
+      options.element.getType() == "text" &&
       options.property.name === "placeholder"
     ) {
       options.editor.textUpdateMode = "onTyping";
@@ -2736,8 +2983,8 @@ test("Modify property editor settings on event", (): any => {
 });
 test("Modify property editor via property grid survey", (): any => {
   const creator = new CreatorTester();
-  creator.onPropertyGridSurveyCreated.add((sender, options) => {
-    if (options.obj.getType() !== "text") return;
+  creator.onSurveyInstanceCreated.add((sender, options) => {
+    if (options.area !== "property-grid" || options.element?.getType() !== "text") return;
     const question = options.survey.getQuestionByName("placeholder");
     question.textUpdateMode = "onTyping";
     question.dataList = ["item1", "item2"];
@@ -2754,7 +3001,7 @@ test("Modify property editor titleActions on event", (): any => {
   PropertyGridEditorCollection.register(new PropertyGridEditorMatrixItemValues());
   const creator = new CreatorTester();
   creator.onPropertyEditorUpdateTitleActions.add((sender, options) => {
-    const obj = options.obj;
+    const obj = options.element;
     if (
       obj.getType() === "checkbox" &&
       options.property.name === "choices" &&
@@ -2785,24 +3032,24 @@ test("Set readOnly option", (): any => {
   try {
     const creator = new CreatorTester({ readOnly: true });
     expect(creator.readOnly).toBeTruthy();
-  } catch (e) {
+  } catch(e) {
     expect(e).toBeNull();
   }
 });
-test("Set allowEditSurveyTitle option", (): any => {
-  const creator = new CreatorTester({ allowEditSurveyTitle: false });
+test("Set showSurveyHeader option", (): any => {
+  const creator = new CreatorTester({ showSurveyHeader: false });
   const showProp = (className: string, propName: string): boolean => {
     const prop = Serializer.findProperty(className, propName);
     return creator.onCanShowPropertyCallback(undefined, prop, "", undefined, <any>undefined);
   };
-  expect(creator.allowEditSurveyTitle).toBeFalsy();
+  expect(creator.showSurveyHeader).toBeFalsy();
   expect(showProp("survey", "title")).toBeFalsy();
   expect(showProp("survey", "description")).toBeFalsy();
   expect(showProp("survey", "logo")).toBeFalsy();
   expect(showProp("survey", "logoFit")).toBeFalsy();
   expect(showProp("survey", "logoWidth")).toBeFalsy();
   expect(showProp("survey", "logoHeight")).toBeFalsy();
-  creator.allowEditSurveyTitle = true;
+  creator.showSurveyHeader = true;
   expect(showProp("survey", "title")).toBeTruthy();
   expect(showProp("survey", "description")).toBeTruthy();
   expect(showProp("survey", "logo")).toBeTruthy();
@@ -2810,16 +3057,16 @@ test("Set allowEditSurveyTitle option", (): any => {
   expect(showProp("survey", "logoWidth")).toBeTruthy();
   expect(showProp("survey", "logoHeight")).toBeTruthy();
 });
-test("Set allowEditSurveyTitle option with removed logoHeight property", (): any => {
+test("Set showSurveyHeader option with removed logoHeight property", (): any => {
   Serializer.removeProperty("survey", "logoHeight");
-  const creator = new CreatorTester({ allowEditSurveyTitle: false });
+  const creator = new CreatorTester({ showSurveyHeader: false });
   const showProp = (className: string, propName: string): boolean => {
     const prop = Serializer.findProperty(className, propName);
     return creator.onCanShowPropertyCallback(undefined, prop, "", undefined, <any>undefined);
   };
-  expect(creator.allowEditSurveyTitle).toBeFalsy();
+  expect(creator.showSurveyHeader).toBeFalsy();
   expect(showProp("survey", "logoWidth")).toBeFalsy();
-  creator.allowEditSurveyTitle = true;
+  creator.showSurveyHeader = true;
   expect(showProp("survey", "logoWidth")).toBeTruthy();
   Serializer.addProperty("survey", { name: "logoHeight", default: "200px", minValue: 0 });
 });
@@ -2837,12 +3084,12 @@ test("creator.onActiveTabChanged", (): any => {
     model = options.model;
   });
   expect(creator.viewType).toEqual("designer");
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(tabName).toEqual("preview");
   expect(plugin).toEqual(creator.getPlugin("test"));
   expect(model).toEqual(plugin.model);
   expect(creator.activeTab).toEqual("preview");
-  creator.makeNewViewActive("logic");
+  creator.switchTab("logic");
   expect(tabName).toEqual("logic");
   expect(plugin).toEqual(creator.getPlugin("logic"));
   expect(model).toEqual(plugin.model);
@@ -2860,11 +3107,11 @@ test("creator.onActiveTabChaning", (): any => {
     options.allow = allow;
   });
   expect(creator.viewType).toEqual("designer");
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(tabName).toEqual("preview");
   expect(creator.activeTab).toEqual("preview");
   allow = false;
-  creator.makeNewViewActive("logic");
+  creator.switchTab("logic");
   expect(tabName).toEqual("logic");
   expect(creator.activeTab).toEqual("preview");
 });
@@ -2876,7 +3123,7 @@ test("active tab disableHide", (): any => {
   expect(creator.viewType).toEqual("designer");
   expect(creator.tabs[0].active).toBeTruthy();
   expect(creator.tabs[0].disableHide).toBeTruthy();
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(creator.tabs[1].active).toBeTruthy();
   expect(creator.tabs[1].disableHide).toBeTruthy();
   expect(creator.tabs[0].active).toBeFalsy();
@@ -2897,7 +3144,7 @@ test("update tab content", (): any => {
   expect(hasQ1(creator.survey)).toBeTruthy();
 
   creator.JSON = {};
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(creator.viewType).toEqual("preview");
   const testPlugin = <TabTestPlugin>creator.getPlugin("test");
   expect(hasQ1(testPlugin.model.survey)).toBeFalsy();
@@ -2905,7 +3152,7 @@ test("update tab content", (): any => {
   expect(hasQ1(testPlugin.model.survey)).toBeTruthy();
 
   creator.JSON = {};
-  creator.makeNewViewActive("logic");
+  creator.switchTab("logic");
   expect(creator.viewType).toEqual("logic");
   const logicPlugin = <TabLogicPlugin>creator.getPlugin("logic");
   expect(hasQ1(logicPlugin.model.survey)).toBeFalsy();
@@ -2913,7 +3160,7 @@ test("update tab content", (): any => {
   expect(hasQ1(logicPlugin.model.survey)).toBeTruthy();
 
   creator.JSON = {};
-  creator.makeNewViewActive("translation");
+  creator.switchTab("translation");
   expect(creator.viewType).toEqual("translation");
   const translationPlugin = <TabLogicPlugin>creator.getPlugin("translation");
   expect(hasQ1(translationPlugin.model.survey)).toBeFalsy();
@@ -2948,15 +3195,15 @@ test("Keyboard Shortcuts", (): any => {
   expect(count).toEqual(0);
 });
 
-test("LogicPlugin Manual Entry: options.allowEditExpressionsInTextEditor", () => {
+test("LogicPlugin Manual Entry: options.logicAllowTextEditExpressions", () => {
   const creator = new CreatorTester({ showLogicTab: true });
   const logicPlugin = <TabLogicPlugin>(creator.getPlugin("logic"));
   let logicTabActions = logicPlugin.createActions();
-  expect(creator.allowEditExpressionsInTextEditor).toBeTruthy();
+  expect(creator.logicAllowTextEditExpressions).toBeTruthy();
   expect(logicTabActions).toHaveLength(3);
   expect(logicTabActions[2].id).toEqual("svc-logic-fast-entry");
 
-  creator.allowEditExpressionsInTextEditor = false;
+  creator.logicAllowTextEditExpressions = false;
   logicTabActions = logicPlugin.createActions();
   expect(logicTabActions).toHaveLength(2);
   expect(logicTabActions.filter(action => action.id === "svc-logic-fast-entry")).toHaveLength(0);
@@ -2997,7 +3244,7 @@ test("LogicPlugin Manual Entry: fastEntryAction enabled", () => {
   expect(fastEntryAction.enabled).toBeTruthy();
 });
 test("getNewName get new element name", (): any => {
-  const creator = new CreatorTester({ allowEditSurveyTitle: false });
+  const creator = new CreatorTester({ showSurveyHeader: false });
   creator.JSON = { pages: [{ name: "page1" }] };
   const getNewName = (elementType: string, isPanel?: boolean) => { return creator["getNewName"](elementType, isPanel); };
 
@@ -3346,6 +3593,19 @@ test("Use settings.designer.defaultAddQuestionType", (): any => {
   expect(creator.survey.getAllQuestions()[0].getType()).toEqual("radiogroup");
   panelModel.addNewQuestion();
   expect(panel.questions[0].getType()).toEqual("radiogroup");
+  settings.designer.defaultAddQuestionType = "text";
+});
+test("Use creator.defaultAddQuestionType", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = { elements: [{ type: "panel", name: "panel1" }] };
+  creator.defaultAddQuestionType = "radiogroup";
+  const pageModel = new PageAdorner(creator, creator.survey.pages[0]);
+  const panel = <PanelModel>creator.survey.getAllPanels()[0];
+  const panelModel: QuestionAdornerViewModel = new QuestionAdornerViewModel(creator, panel, undefined);
+  pageModel.addNewQuestion(null, null);
+  expect(creator.survey.getAllQuestions()[0].getType()).toEqual("radiogroup");
+  panelModel.addNewQuestion();
+  expect(panel.questions[0].getType()).toEqual("radiogroup");
 });
 test("Use settings.designer.showAddQuestionButton = false", (): any => {
   settings.designer.showAddQuestionButton = false;
@@ -3365,7 +3625,7 @@ test("Use settings.designer.showAddQuestionButton = false", (): any => {
 test("Add Questions with selection", (): any => {
   const creator = new CreatorTester();
   creator.addNewQuestionLast = false;
-  creator.JSON = { elements: [{ type: "panel", name: "panel1" }], showQuestionNumbers: "on" };
+  creator.JSON = { elements: [{ type: "panel", name: "panel1" }], showQuestionNumbers: true };
   const panel = <PanelModel>creator.survey.getAllPanels()[0];
   const panelModel: QuestionAdornerViewModel = new QuestionAdornerViewModel(creator, panel, undefined);
   panelModel.addNewQuestion();
@@ -3429,7 +3689,7 @@ test("Page add new question when a selected question is inside a panel, Bug#4468
   expect(page.elements).toHaveLength(2);
 });
 
-test("Creator state, change the same property, isAutoSave=false", () => {
+test("Creator state, change the same property, autoSaveEnabled=false", () => {
   const creator = new CreatorTester();
   creator.saveSurveyFunc = function (
     no: number,
@@ -3447,7 +3707,7 @@ test("Creator state, change the same property, isAutoSave=false", () => {
   question.title = "Title 2";
   expect(creator.state).toEqual("modified");
 });
-test("Creator notify state, change the same property, isAutoSave=false", () => {
+test("Creator notify state, change the same property, autoSaveEnabled=false", () => {
   let notifierLog = "";
   const creator = new CreatorTester();
   creator.notify = (msg, type) => {
@@ -3473,9 +3733,9 @@ test("Creator notify state, change the same property, isAutoSave=false", () => {
   expect(creator.state).toEqual("modified");
   expect(notifierLog).toBe("Saving, Modified, Error! Editor content is not saved. - error, ");
 });
-test("Creator state, change the same property, isAutoSave=true", () => {
+test("Creator state, change the same property, autoSaveEnabled=true", () => {
   const creator = new CreatorTester();
-  creator.isAutoSave = true;
+  creator.autoSaveEnabled = true;
   var counter = 0;
   var saveNo = 0;
   creator.saveSurveyFunc = function (
@@ -3551,8 +3811,8 @@ test("init creator with pageEditModeValue=single", (): any => {
     expect(creator.showJSONEditorTab).toBeTruthy();
     creator = new CreatorTester({ pageEditMode: "single" });
     creator.JSON = { pages: [{ name: "page1", elements: [{ type: "text", name: "q1" }] }] };
-    expect(surveySettings.allowShowEmptyTitleInDesignMode).toBeFalsy();
-    expect(surveySettings.allowShowEmptyDescriptionInDesignMode).toBeFalsy();
+    expect(surveySettings.designMode.showEmptyTitles).toBeFalsy();
+    expect(surveySettings.designMode.showEmptyDescriptions).toBeFalsy();
     expect(creator.JSON.pages).toBeUndefined();
     expect(creator.JSON.elements).toBeDefined();
     expect(creator.text.indexOf("pages")).toBe(-1);
@@ -3566,8 +3826,8 @@ test("init creator with pageEditModeValue=single", (): any => {
     expect(objects.items[1].data).toEqual(allQuestions[0]);
 
   } finally {
-    surveySettings.allowShowEmptyTitleInDesignMode = true;
-    surveySettings.allowShowEmptyDescriptionInDesignMode = true;
+    surveySettings.designMode.showEmptyTitles = true;
+    surveySettings.designMode.showEmptyDescriptions = true;
   }
 });
 test("get survey JSON with pageEditModeValue=single #2711", (): any => {
@@ -3576,8 +3836,8 @@ test("get survey JSON with pageEditModeValue=single #2711", (): any => {
     creator.text = "";
     expect(creator.JSON).toStrictEqual({ "headerView": "advanced" });
   } finally {
-    surveySettings.allowShowEmptyTitleInDesignMode = true;
-    surveySettings.allowShowEmptyDescriptionInDesignMode = true;
+    surveySettings.designMode.showEmptyTitles = true;
+    surveySettings.designMode.showEmptyDescriptions = true;
   }
 });
 test("delete last question and selection with pageEditModeValue=single #2712", (): any => {
@@ -3590,8 +3850,8 @@ test("delete last question and selection with pageEditModeValue=single #2712", (
     creator.deleteElement(question);
     expect(creator.selectedElement).toBe(creator.survey);
   } finally {
-    surveySettings.allowShowEmptyTitleInDesignMode = true;
-    surveySettings.allowShowEmptyDescriptionInDesignMode = true;
+    surveySettings.designMode.showEmptyTitles = true;
+    surveySettings.designMode.showEmptyDescriptions = true;
   }
 });
 
@@ -3728,6 +3988,21 @@ test("Carry-forward banner", (): any => {
   params.onClick();
   expect(creator.selectedElementName).toBe("q11");
 });
+test("Carry-forward banner, if useElementTitles is true", (): any => {
+  const creator = new CreatorTester({ useElementTitles: true });
+  creator.JSON = {
+    elements: [
+      { type: "dropdown", name: "714a02f5d68d", title: "Question 1", choices: [1, 2, 3, 4, 5] },
+      { type: "dropdown", name: "q2", title: "Title 2", choicesFromQuestion: "714a02f5d68d" },
+    ]
+  };
+  const q2 = creator.survey.getQuestionByName("q2");
+  const q2AdornerModel = new QuestionAdornerViewModel(creator, q2, undefined);
+  expect(q2AdornerModel.isBannerShowing).toBeTruthy();
+
+  const params = q2AdornerModel.createBannerParams();
+  expect(params.actionText).toBe("Question 1");
+});
 test("Choices restful banner", (): any => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -3803,7 +4078,7 @@ test("isTextInput", (): any => {
   (<any>span)["isContentEditable"] = true;
   expect(isTextInput(span)).toBeTruthy();
 });
-test("onSurveyPropertyValueChanged event", () => {
+test("onAfterPropertyChanged event", () => {
   const creator = new CreatorTester();
   creator.JSON = { elements: [{ type: "text", name: "q1" }] };
   let propertyName;
@@ -3834,14 +4109,14 @@ test("showPropertyGrid: false generates error", () => {
 });
 test("Test options, setting some of them can generate errors", () => {
   const options = {
-    isAutoSave: true,
+    autoSaveEnabled: true,
     showJSONEditorTab: false,
     showElementEditorAsPropertyGrid: true,
     showLogicTab: true,
     showEmbededSurveyTab: false,
     showSidebar: true,
-    showSimulatorInTestSurveyTab: true,
-    showTestSurveyTab: true,
+    previewAllowSimulateDevices: true,
+    showPreviewTab: true,
     showPropertyGrid: "right",
     showToolbox: "right",
     showTranslationTab: false,
@@ -3864,6 +4139,58 @@ test("Add and remove question immediately, incorrect selection", (): any => {
   creator.addNewQuestionInPage(() => { });
   expect(creator.survey.currentPage.elements).toHaveLength(1);
   expect(creator.selectedElementName).toEqual("question1");
+});
+test("Remove text question immediately on adding it via onQuestionAdded, Bug#7652", (): any => {
+  const creator = new CreatorTester();
+  creator.onQuestionAdded.add((sender, options) => {
+    const q = options.question;
+    if (q.getType() === "text") {
+      q.delete();
+    }
+  });
+  creator.addNewQuestionInPage(() => { }, null, "dropdown");
+  creator.addNewQuestionInPage(() => { }, null, "text");
+  const allQuestions = creator.survey.getAllQuestions();
+  expect(allQuestions).toHaveLength(1);
+  expect(allQuestions[0].getType()).toEqual("dropdown");
+  expect(creator.survey.getAllQuestions().filter(q => q.getType() === "text")).toHaveLength(0);
+});
+test("Remove text question immediately on adding it into a new page via onQuestionAdded, Bug#11475", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      { name: "page1", elements: [{ type: "text", name: "question1" }] }
+    ]
+  };
+  // onQuestionAdded must fire before the new question is rendered into a row. Otherwise the
+  // renderer is notified about a question that the next handler deletes, and renders a question
+  // detached from its page: "Cannot read properties of undefined (reading 'page')".
+  let renderedBeforeAddedEvent = false;
+  creator.onQuestionAdded.add((_, options) => {
+    const q = options.question;
+    const page = q.page as PageModel;
+    if (!!page && page.rows.some(row => row.elements.indexOf(q) > -1)) {
+      renderedBeforeAddedEvent = true;
+    }
+  });
+  // The user's handler that prevents adding a "text" question (the demo code from the issue)
+  creator.onQuestionAdded.add((_, options) => {
+    const q = options.question;
+    if (q.getType() === "text") {
+      q.delete();
+    }
+  });
+
+  // Add a "text" question into the not-yet-existing page2 (the ghost new page)
+  const designerPlugin = <TabDesignerPlugin>(creator.getPlugin("designer"));
+  const pageModel = new PageAdorner(creator, designerPlugin.model.newPage);
+  pageModel.isGhost = true;
+  pageModel.addNewQuestion(pageModel, null, "text");
+
+  expect(renderedBeforeAddedEvent).toBeFalsy();
+  // the text question is rejected and no empty page2 is left behind
+  expect(creator.survey.pageCount).toEqual(1);
+  expect(creator.survey.getAllQuestions()).toHaveLength(1);
 });
 test("Convert question type for a question on the last page with the only question", (): any => {
   const creator = new CreatorTester();
@@ -3955,7 +4282,7 @@ test("Check QuestionDropdownAdornerViewModel", (): any => {
   const creator: CreatorTester = new CreatorTester();
   creator.maxVisibleChoices = 1;
   creator.JSON = {
-    questions: [
+    elements: [
       {
         type: "dropdown",
         name: "test_dropdown",
@@ -3996,7 +4323,7 @@ test("Check QuestionDropdownAdornerViewModel with unset maxVisibleChoices", (): 
   const creator: CreatorTester = new CreatorTester();
   creator.maxVisibleChoices = -1;
   creator.JSON = {
-    questions: [
+    elements: [
       {
         type: "dropdown",
         name: "test_dropdown",
@@ -4118,7 +4445,8 @@ test("Initial Property Grid category expanded state", (): any => {
     }
     return "";
   };
-  creator.onPropertyGridSurveyCreated.add((sender, options) => {
+  creator.onSurveyInstanceCreated.add((sender, options) => {
+    if (options.area !== "property-grid") return;
     survey = options.survey;
   });
   const defaultJSON = settings.defaultNewSurveyJSON;
@@ -4159,7 +4487,7 @@ test("PageAdorner: check Add new question creates property grid only once", (): 
   let pageModel = creator.survey.pages[0];
   let pageAdornerModel = new PageAdorner(creator, pageModel);
   let log = "";
-  creator.onSelectedElementChanging.add(() => {
+  creator.onElementSelecting.add(() => {
     log += "->changed";
   });
   pageAdornerModel.addNewQuestion(null, null);
@@ -4208,7 +4536,7 @@ test("creator.deleteLocaleStrings", () => {
   expect(q.title).toEqual("question1");
 });
 
-test("Check onGetPageActions event", () => {
+test("Check onPageGetFooterActions event", () => {
   const creator = new CreatorTester();
   creator.JSON = {
     elements: [{ type: "text", name: "question1" }]
@@ -4216,7 +4544,7 @@ test("Check onGetPageActions event", () => {
   const page = <PageModel>creator.survey.currentPage;
   const pageModel = new PageAdorner(creator, page);
   let log = "";
-  creator.onGetPageActions.add((_, opt) => {
+  creator.onPageGetFooterActions.add((_, opt) => {
     expect(opt.page).toBe(creator.survey.currentPage);
     opt.actions.push({
       title: "test",
@@ -4288,7 +4616,7 @@ test("Keep selection on deleting another question, #5634", (): any => {
     ]
   };
   let counter = 0;
-  creator.onSelectedElementChanged.add((sender, options) => {
+  creator.onElementSelected.add((sender, options) => {
     counter++;
   });
   creator.selectQuestionByName("q1");
@@ -4309,16 +4637,58 @@ test("Do not select a duplicated question if it is not selected, #5634", (): any
     ]
   };
   let counter = 0;
-  creator.onSelectedElementChanged.add((sender, options) => {
+  creator.onElementSelected.add((sender, options) => {
     counter++;
   });
   creator.selectQuestionByName("q1");
   expect(counter).toBe(1);
   expect(creator.selectedElementName).toEqual("q1");
   const q2 = creator.survey.getQuestionByName("q2");
-  creator.fastCopyQuestion(q2, true);
+  creator.copyQuestion(q2, true);
   expect(creator.selectedElementName).toEqual("question1");
   expect(counter).toBe(2);
+});
+test("Panel and inner fields contain original names when a panel which is located inside a dynamic panel is copied Bug#7466", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        type: "paneldynamic",
+        name: "q1",
+        templateElements: [
+          {
+            type: "panel",
+            name: "panel1",
+            elements: [
+              { type: "text", name: "q2" },
+              {
+                type: "panel",
+                name: "panel2",
+                elements: [
+                  { type: "text", name: "q3" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const dynamicPanel = <QuestionPanelDynamicModel>creator.survey.getQuestionByName("q1");
+  expect(dynamicPanel.templateElements).toHaveLength(1);
+  const panel1 = <PanelModel>dynamicPanel.templateElements[0];
+  creator.copyQuestion(panel1, true);
+  expect(dynamicPanel.templateElements).toHaveLength(2);
+  const panel3 = <PanelModel>dynamicPanel.templateElements[1];
+  expect(panel3.name).toEqual("panel3");
+  expect(panel3.elements).toHaveLength(2);
+  const q4 = panel3.elements[0];
+  expect(q4.name).toEqual("question1");
+  const panel4 = <PanelModel>panel3.elements[1];
+  expect(panel4.name).toEqual("panel4");
+  expect(panel4.elements).toHaveLength(1);
+  const q5 = panel4.elements[0];
+  expect(q5.name).toEqual("question2");
 });
 test("Do not focus title on mobile", (): any => {
   const creator = new CreatorTester();
@@ -4376,7 +4746,8 @@ test("Creator footer action bar: only designer tab", (): any => {
   expect(creator.activeTab).toEqual("designer");
 
   creator.isMobileView = true;
-  expect(creator.footerToolbar.actions.length).toEqual(5);
+  creator.footerToolbar.flushUpdates();
+  expect(creator.footerToolbar.actions.length).toEqual(6);
   expect(creator.footerToolbar.visibleActions.length).toEqual(5);
   const receivedOrder = creator.footerToolbar.visibleActions.map(a => a.id).join("|");
   expect(receivedOrder).toEqual(buttonOrder);
@@ -4384,7 +4755,8 @@ test("Creator footer action bar: only designer tab", (): any => {
   expect(creator.footerToolbar.visibleActions[1].active).toBeFalsy();
 
   creator.activeTab = "logic";
-  expect(creator.footerToolbar.actions.length).toEqual(5);
+  creator.footerToolbar.flushUpdates();
+  expect(creator.footerToolbar.actions.length).toEqual(6);
   expect(creator.footerToolbar.visibleActions.length).toEqual(0);
 });
 test("Creator footer action bar: add custom action", (): any => {
@@ -4423,6 +4795,7 @@ test("Creator footer action bar: add custom action", (): any => {
   expect(creator.activeTab).toEqual("designer");
 
   creator.isMobileView = true;
+  creator.footerToolbar.flushUpdates();
   expect(creator.footerToolbar.visibleActions.length).toEqual(6);
   let receivedOrder = creator.footerToolbar.visibleActions.map(a => a.id).join("|");
   expect(receivedOrder).toEqual(designerTabButtonOrder);
@@ -4430,6 +4803,7 @@ test("Creator footer action bar: add custom action", (): any => {
   expect(creator.footerToolbar.visibleActions[1].active).toBeFalsy();
 
   creator.activeTab = "test";
+  creator.footerToolbar.flushUpdates();
   expect(creator.footerToolbar.visibleActions.length).toEqual(5);
   receivedOrder = creator.footerToolbar.visibleActions.map(a => a.id).join("|");
   expect(receivedOrder).toEqual(testTabButtonOrder);
@@ -4437,9 +4811,11 @@ test("Creator footer action bar: add custom action", (): any => {
   expect(creator.footerToolbar.visibleActions[1].active).toBeTruthy();
 
   creator.activeTab = "logic";
+  creator.footerToolbar.flushUpdates();
   expect(creator.footerToolbar.visibleActions.length).toEqual(0);
 
   creator.activeTab = "designer";
+  creator.footerToolbar.flushUpdates();
   expect(creator.footerToolbar.visibleActions.length).toEqual(6);
   receivedOrder = creator.footerToolbar.visibleActions.map(a => a.id).join("|");
   expect(receivedOrder).toEqual(designerTabButtonOrder);
@@ -4483,7 +4859,7 @@ test("Creator bypage edit mode & onElementAllowOperations", (): any => {
   const creator = new CreatorTester();
   creator.pageEditMode = "bypage";
   creator.onElementAllowOperations.add(function (creator, options) {
-    var obj = options.obj;
+    var obj = options.element;
     if (!obj) return;
     if (obj.getType() == "page") {
       options.allowDelete = creator.survey.pages.indexOf(obj) % 2 === 1;
@@ -4540,7 +4916,7 @@ test("Creator pageEditMode edit onCanDeleteItemCallback", (): any => {
   settings.logic.questionSortOrder = "none";
   expect(func()).toBe("none");
   let sortOrder = "asc";
-  creator.onConditionQuestionsGetList.add((sender, options) => {
+  creator.onConditionGetQuestionList.add((sender, options) => {
     options.sortOrder = sortOrder;
   });
   expect(func()).toBe("asc");
@@ -4615,4 +4991,59 @@ test("Check the placeholders of the survey items if isMobileView is true", (): a
   expect(pageModelAdorner.placeholderText).toBe("Click the \"Add Question\" button below to add a new element to the page.");
   expect(panelModelAdorner.placeholderText).toBe("Click the \"Add Question\" button below to add a new element to the panel.");
   expect(imageQuestionModelAdorner.placeholderText).toBe("Click the button below and choose an image to upload");
+});
+
+test("bypage mode - delete questions one by one from last page, Bug#7758", (): any => {
+  const creator = new CreatorTester({ pageEditMode: "bypage" });
+  creator.JSON = {
+    pages: [
+      {
+        name: "page1",
+        elements: [
+          { type: "rating", name: "nps-score" },
+          { type: "comment", name: "improvements-required" }
+        ]
+      },
+      {
+        name: "page2",
+        elements: [
+          { type: "boolean", name: "rebuy" }
+        ]
+      },
+      {
+        name: "page3",
+        elements: [
+          { type: "radiogroup", name: "testimonial", choices: ["yes", "no"] },
+          { type: "text", name: "email", visibleIf: "{testimonial} = 'yes'" }
+        ]
+      }
+    ]
+  };
+  const desigerTab = creator.getPlugin("designer").model as TabDesignerViewModel;
+  const pagesController = desigerTab.pagesController;
+
+  const page3 = creator.survey.pages[2];
+  pagesController.currentPage = page3;
+  creator.selectElement(page3);
+
+  expect(creator.survey.pages).toHaveLength(3);
+  expect(creator.survey.currentPage.name).toBe("page3");
+
+  const testimonial = creator.survey.getQuestionByName("testimonial");
+  creator.selectElement(testimonial);
+  creator.deleteElement(testimonial);
+
+  expect(creator.survey.pages).toHaveLength(3);
+  expect(creator.selectedElementName).toBe("email");
+
+  const email = creator.survey.getQuestionByName("email");
+  creator.selectElement(email);
+  creator.deleteElement(email);
+
+  // In bypage mode the page should stay visible but empty, not auto-deleted
+  expect(creator.survey.pages).toHaveLength(3);
+  expect(creator.survey.pages[2].name).toBe("page3");
+  expect(creator.survey.pages[2].elements).toHaveLength(0);
+  expect(creator.selectedElementName).toBe("page3");
+  expect(creator.survey.currentPage.name).toBe("page3");
 });

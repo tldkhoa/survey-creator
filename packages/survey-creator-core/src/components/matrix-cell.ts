@@ -28,12 +28,13 @@ export class MatrixCellWrapperEditSurvey {
     this.creator = creator;
     let questionJSON = cellQuestion.toJSON();
     questionJSON.type = cellQuestion.getType();
-    this.surveyValue = creator.createSurvey({ questions: [questionJSON] }, "modal-question-editor", model, (survey: SurveyModel): void => {
+    this.surveyValue = creator.createSurvey({ elements: [questionJSON] }, "modal-question-editor", model, (survey: SurveyModel): void => {
       survey.css = defaultCss;
       survey.setDesignMode(true);
       (<any>survey).isPopupEditorContent = true;
       survey.showQuestionNumbers = "none";
       survey.questionTitleLocation = "hidden";
+      survey.locale = cellQuestion.getSurvey()?.getLocale();
     });
     this.question.setSurveyImpl(this.survey);
     this.question.inMatrixMode = true;
@@ -48,20 +49,20 @@ export class MatrixCellWrapperEditSurvey {
     const prevCellType = columnJSON["cellType"];
     const questionJSON = this.question.toJSON();
     const qType = this.question.getType();
-    if(!!prevCellType) {
+    if (!!prevCellType) {
       questionJSON.cellType = prevCellType;
     }
-    if(Helpers.isTwoValueEquals(questionJSON, columnJSON)) return;
-    for(let key in columnJSON) {
-      if(!!Serializer.findProperty(qType, key) && questionJSON[key] === undefined && (columnJSON[key] === true || columnJSON[key] === false)) {
+    if (Helpers.isTwoValueEquals(questionJSON, columnJSON)) return;
+    for (let key in columnJSON) {
+      if (!!Serializer.findProperty(qType, key) && questionJSON[key] === undefined && (columnJSON[key] === true || columnJSON[key] === false)) {
         questionJSON[key] = !columnJSON[key];
       }
     }
-    if(column.cellType === "default") {
+    if (column.cellType === "default") {
       column.cellType = qType;
     }
-    for(let key in questionJSON) {
-      if(!Helpers.isTwoValueEquals(questionJSON[key], columnJSON[key])) {
+    for (let key in questionJSON) {
+      if (!Helpers.isTwoValueEquals(questionJSON[key], columnJSON[key])) {
         column[key] = questionJSON[key];
       }
     }
@@ -86,7 +87,7 @@ export class MatrixCellWrapperViewModel extends Base {
     } else {
       this.isSelected = false;
     }
-  }
+  };
 
   public editQuestion(model: MatrixCellWrapperViewModel, event: MouseEvent) {
     const editSurvey = new MatrixCellWrapperEditSurvey(model.creator, model.question, model.column, this);
@@ -131,7 +132,7 @@ export class MatrixCellWrapperViewModel extends Base {
       return;
     }
     const contextType = model.context.getType();
-    if (contextType === "itemvalue") {
+    if (Serializer.isDescendantOf(contextType, "itemvalue")) {
       model.creator.selectElement(model.context.locOwner, model.context.ownerPropertyName, false);
     } else {
       model.creator.selectElement(model.context);
@@ -139,11 +140,11 @@ export class MatrixCellWrapperViewModel extends Base {
     event.stopPropagation();
   }
   public get isSupportCellEditor(): boolean {
-    if(!this.question || !this.question.getType) return false;
+    if (!this.question || !this.question.getType) return false;
     return SurveyHelper.isSupportCellEditor(this.question.getType());
   }
   public hover(event: MouseEvent, element: HTMLElement | any) {
-    if (!this.row && this.context && this.context.getPropertyValue && this.context.getType && this.context.getType() !== "itemvalue") {
+    if (!this.row && this.context && this.context.getPropertyValue && this.context.getType && !this.context.isDescendantOf("itemvalue")) {
       toggleHovered(event, element);
     }
   }

@@ -10,6 +10,8 @@ test("Sidebar tabs initial", () => {
 });
 test("Sidebar tabs with showTranslationTab: true", () => {
   const creator = new CreatorTester({ showTranslationTab: true });
+  expect(creator.sidebar.pages.length).toEqual(4);
+  creator.activeTab = "translation";
   expect(creator.sidebar.pages.length).toEqual(5);
 });
 
@@ -25,11 +27,12 @@ test("Sidebar: activate tab change", () => {
   expect(creator.sidebar.pages[2].visible).toEqual(false); // toolbox
   expect(creator.sidebar.pages[3].id).toEqual("creatorTheme");
   expect(creator.sidebar.pages[3].visible).toEqual(false); // creatorTheme
-  expect(creator.sidebar.pages[4].id).toEqual("translation");
-  expect(creator.sidebar.pages[4].visible).toEqual(false); // translation
 
-  creator.sidebar.activePage = "translation";
-  expect(creator.sidebar.header.title).toEqual("Language Settings");
+  creator.activeTab = "translation";
+  expect(creator.sidebar.activePage).toEqual("translation");
+  expect(creator.sidebar.pages[4].id).toEqual("translation");
+  expect(creator.sidebar.header.title).toEqual("Languages");
+  expect(creator.sidebar.header.subTitle).toEqual("Language Settings");
   expect(creator.sidebar.activePage).toEqual("translation");
   expect(creator.sidebar.pages[0].visible).toEqual(false); // propertyGridPlaceholder
   expect(creator.sidebar.pages[1].visible).toEqual(false); // propertyGrid
@@ -38,7 +41,7 @@ test("Sidebar: activate tab change", () => {
   expect(creator.sidebar.pages[4].visible).toEqual(true); // translation
 
   creator.sidebar.activePage = "toolbox";
-  expect(creator.sidebar.header.title).toEqual(undefined);
+  expect(creator.sidebar.header.title).toEqual("Toolbox");
   expect(creator.sidebar.activePage).toEqual("toolbox");
   expect(creator.sidebar.pages[0].visible).toEqual(false); // propertyGridPlaceholder
   expect(creator.sidebar.pages[1].visible).toEqual(false); // propertyGrid
@@ -51,11 +54,32 @@ test("Sidebar: hasVisiblePages test", () => {
   const creator = new CreatorTester({ showTranslationTab: true });
   expect(creator.sidebar.hasVisiblePages).toEqual(true);
 
-  creator.makeNewViewActive("test");
+  creator.switchTab("test");
   expect(creator.sidebar.hasVisiblePages).toEqual(false);
 
-  creator.makeNewViewActive("translation");
+  creator.switchTab("translation");
   expect(creator.sidebar.hasVisiblePages).toEqual(true);
+});
+
+test("sidebar: custom sidebar test page restores header and settings action after property grid", () => {
+  const creator = new CreatorTester();
+  creator.JSON = { pages: [{ name: "page1" }] };
+  creator.selectElement(creator.survey);
+  const designerPlugin = creator.getPlugin("designer") as TabDesignerPlugin;
+  designerPlugin.showOneCategoryInPropertyGrid = true;
+
+  creator.sidebar.addPage("testCustomSidebarPage", "svc-test-custom-sidebar-page", creator);
+  creator.sidebar.activePage = "testCustomSidebarPage";
+  expect(creator.sidebar.header.componentName).toEqual("svc-side-bar-header");
+  expect(creator.sidebar.header.componentData).toEqual(creator.sidebar.header);
+
+  const settingsBarItem = creator.getActionBarItem("svd-settings");
+  expect(settingsBarItem.active).toBeFalsy();
+
+  creator.sidebar.activePage = "propertyGrid";
+  expect(creator.sidebar.header.componentName).toEqual("svc-side-bar-property-grid-header");
+  expect(creator.sidebar.header.componentData).toEqual(designerPlugin.propertyGridViewModel.objectSelectionAction);
+  expect(settingsBarItem.active).toBeTruthy();
 });
 
 test("showOneCategoryInPropertyGrid: showPlaceholder into property grid if survey is empty", () => {
@@ -230,4 +254,41 @@ test("Toggle for Creator Settings", () => {
   expect(tabs[0].active).toBe(true);
   expect(creatorSettingAction.active).toBe(false);
   expect(creator.sidebar.activePage).toEqual("propertyGrid");
+});
+
+test("Sidebar rootCss: should apply classes based on state changes", () => {
+  const creator = new CreatorTester();
+  const sidebar = creator.sidebar;
+  sidebar.sideAreaComponentName = "";
+
+  expect(sidebar.rootCss).toBe("svc-side-bar");
+
+  sidebar.flyoutMode = true;
+  expect(sidebar.rootCss).toBe("svc-side-bar svc-side-bar--flyout");
+
+  // Test narrow mode
+  sidebar.flyoutMode = false;
+  sidebar.narrowMode = true;
+  expect(sidebar.rootCss).toBe("svc-side-bar svc-side-bar--narrow");
+
+  // Test mobile view
+  sidebar.narrowMode = false;
+  creator.isMobileView = true;
+  expect(sidebar.rootCss).toBe("svc-side-bar svc-side-bar--mobile");
+
+  // Test side area component
+  sidebar.sideAreaComponentName = "test-component";
+  expect(sidebar.rootCss).toBe("svc-side-bar svc-side-bar--mobile svc-side-bar--side-area");
+
+  // Test disabling flyout mode
+  sidebar["allowFlyoutMode"] = false;
+  expect(sidebar.rootCss).toBe("svc-side-bar svc-side-bar--mobile svc-side-bar--side-area");
+
+  // Reset all states
+  sidebar.flyoutMode = false;
+  sidebar.narrowMode = false;
+  creator.isMobileView = false;
+  sidebar.sideAreaComponentName = "";
+  sidebar["allowFlyoutMode"] = true;
+  expect(sidebar.rootCss).toBe("svc-side-bar");
 });

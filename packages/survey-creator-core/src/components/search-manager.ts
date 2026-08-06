@@ -11,6 +11,7 @@ export abstract class SearchManager extends Base {
   protected getSearchActions() {
     return [new Action({
       id: "svd-grid-search-close",
+      css: "sv-action--grid-search-close",
       iconName: "icon-clear_16x16",
       component: "sv-action-bar-item",
       title: getLocString("ed.clear"),
@@ -29,6 +30,17 @@ export abstract class SearchManager extends Base {
   }
   public clearFilterString(): void {
     this.filterString = "";
+  }
+
+  private _enabled = true;
+  public get enabled():boolean {
+    return this._enabled;
+  }
+  public set enabled(value: boolean) {
+    this._enabled = value;
+  }
+  public getTabIndex():number {
+    return this.enabled ? 0 : -1;
   }
 
   protected abstract setFiterString(newValue: string, oldValue: string);

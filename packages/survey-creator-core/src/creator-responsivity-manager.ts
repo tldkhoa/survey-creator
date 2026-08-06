@@ -1,5 +1,9 @@
 import { SurveyCreatorModel } from "./creator-base";
 import "./responsivity.scss";
+import { TabbedMenuMode } from "./tabbed-menu";
+import { DomWindowHelper } from "survey-core";
+
+interface IProcessOptions { toolboxIsCompact: boolean, toolboxVisible: boolean, flyoutSidebar: boolean, narrowSidebar: boolean, tabbedMenuIsCompact: boolean }
 export class CreatorResponsivityManager {
   private resizeObserver: ResizeObserver = undefined;
   private currentWidth;
@@ -9,7 +13,7 @@ export class CreatorResponsivityManager {
     "l": 1200,
     "m": 900,
     "s": 600,
-  }
+  };
   private getScreenWidth(): string {
     let res;
     Object.keys(CreatorResponsivityManager.screenSizeBreakpoints).forEach((mode: string) => {
@@ -41,8 +45,9 @@ export class CreatorResponsivityManager {
   }
 
   private findCorrectParent(container: HTMLElement) {
-    if (!!window?.getComputedStyle) {
-      if (window.getComputedStyle(container.parentElement).display === "inline") {
+    const _window = DomWindowHelper.getWindow();
+    if (!!_window?.getComputedStyle) {
+      if (_window.getComputedStyle(container.parentElement).display === "inline") {
         return this.findCorrectParent(container.parentElement);
       }
     }
@@ -51,32 +56,35 @@ export class CreatorResponsivityManager {
 
   constructor(protected container: HTMLDivElement, private creator: SurveyCreatorModel) {
     if (typeof ResizeObserver !== "undefined") {
-      this.resizeObserver = new ResizeObserver((_) => this.process());
+      this.resizeObserver = new ResizeObserver((_) => {
+        DomWindowHelper.requestAnimationFrame(() => {
+          this.process();
+        });
+      });
       this.resizeObserver.observe(this.findCorrectParent(this.container));
       this.process(true);
-      if (this.currentWidth == "xs" || this.currentWidth == "s" || this.currentWidth === "m") {
-        this.creator.setShowSidebar(false);
-      }
     }
   }
 
-  private _process(toolboxIsCompact: boolean, toolboxVisible: boolean, flyoutSidebar: boolean) {
-    this.creator.updateToolboxIsCompact(toolboxIsCompact);
-    this.procesShowToolbox(toolboxVisible);
-    this.procesShowPageNavigator(toolboxVisible);
-    this.procesShowSurfaceToolbar(toolboxVisible);
+  private _process(options: IProcessOptions) {
+    this.creator.updateToolboxIsCompact(options.toolboxIsCompact);
+    this.procesShowToolbox(options.toolboxVisible);
+    this.procesShowPageNavigator(options.toolboxVisible);
+    this.procesShowSurfaceToolbar(options.toolboxVisible);
 
-    if (this.creator.sidebar.visible && !flyoutSidebar) {
+    if (this.creator.sidebar.visible && !options.flyoutSidebar) {
       this.creator.sidebar.collapsedManually = false;
     }
-    if (this.creator.sidebar.visible && !this.creator.sidebar.expandedManually && flyoutSidebar && this.creator.toolboxLocation != "right") {
+    if (this.creator.sidebar.visible && !this.creator.sidebar.expandedManually && options.flyoutSidebar && this.creator.toolboxLocation != "right") {
       this.creator.sidebar.collapseSidebar();
     }
-    if (!this.creator.sidebar.visible && !this.creator.sidebar.collapsedManually && !flyoutSidebar && this.creator.toolboxLocation != "right") {
+    if (!this.creator.sidebar.visible && !this.creator.sidebar.collapsedManually && !options.flyoutSidebar && this.creator.toolboxLocation != "right") {
       this.creator.sidebar.expandSidebar();
     }
-    this.creator.sidebar.flyoutMode = flyoutSidebar;
+    this.creator.sidebar.flyoutMode = options.flyoutSidebar;
+    this.creator.sidebar.narrowMode = options.narrowSidebar;
 
+    this.creator.tabbedMenu.setMode(options.tabbedMenuIsCompact ? TabbedMenuMode.Icons : TabbedMenuMode.Titles);
   }
   public process(isFirst: boolean = false) {
     if (isFirst) {
@@ -86,13 +94,13 @@ export class CreatorResponsivityManager {
     this.updateSurveyActualWidth();
     this.currentWidth = this.getScreenWidth();
     if (this.currentWidth === "xl" || this.currentWidth === "xxl") {
-      this._process(false, true, false);
+      this._process({ toolboxIsCompact: false, toolboxVisible: true, flyoutSidebar: false, narrowSidebar: false, tabbedMenuIsCompact: false });
     } else if (this.currentWidth === "l") {
-      this._process(true, true, false);
+      this._process({ toolboxIsCompact: true, toolboxVisible: true, flyoutSidebar: false, narrowSidebar: true, tabbedMenuIsCompact: false });
     } else if (this.currentWidth === "m") {
-      this._process(true, true, true);
+      this._process({ toolboxIsCompact: true, toolboxVisible: true, flyoutSidebar: true, narrowSidebar: false, tabbedMenuIsCompact: false });
     } else {
-      this._process(true, false, true);
+      this._process({ toolboxIsCompact: true, toolboxVisible: false, flyoutSidebar: true, narrowSidebar: false, tabbedMenuIsCompact: true });
     }
 
     if (this.currentWidth == "xs") {
@@ -108,14 +116,15 @@ export class CreatorResponsivityManager {
   public updateSurveyActualWidth() {
     if (!!this.container && !!this.container.querySelector) {
       const surveyContainer = this.container?.querySelector(".svc-tab-designer_content") as HTMLDivElement;
-      if (!!surveyContainer && window && typeof window.getComputedStyle === "function") {
+      const _window = DomWindowHelper.getWindow();
+      if (!!surveyContainer && _window && typeof _window.getComputedStyle === "function") {
         const conputedStyles = getComputedStyle(surveyContainer);
         let paddingLeft = 0;
         let paddingRight = 0;
         try {
           paddingLeft = parseFloat((conputedStyles.paddingLeft || "").replace("px", ""));
           paddingRight = parseFloat((conputedStyles.paddingRight || "").replace("px", ""));
-        } catch (e) { }
+        } catch(e) { }
         this.creator.survey.setResponsiveStartWidth(surveyContainer.offsetWidth - paddingLeft - paddingRight);
         const surveyContent = surveyContainer.querySelector("div") as HTMLDivElement;
         if (!!surveyContent) {

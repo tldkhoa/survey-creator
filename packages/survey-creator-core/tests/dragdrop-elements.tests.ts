@@ -1,9 +1,10 @@
-import { Question, QuestionTextModel, SurveyModel } from "survey-core";
+import { PanelModel, Question, QuestionPanelDynamicModel, QuestionTextModel, SurveyModel } from "survey-core";
 import { DragDropSurveyElements, calculateDragOverLocation, calculateIsEdge, calculateIsSide } from "../src/dragdrop-survey-elements";
 import { DropIndicatorPosition } from "../src/drag-drop-enums";
 import { CreatorTester } from "./creator-tester";
 import { QuestionAdornerViewModel } from "../src/components/question";
 import { PageAdorner } from "../src/components/page";
+import { TabDesignerViewModel } from "../src/components/tabs/designer";
 
 test("calculateVerticalMiddleOfHTMLElement", () => {
   let ddHelper = new DragDropSurveyElements(null);
@@ -315,7 +316,7 @@ test("SurveyElements: isDropTargetValid", () => {
   expect(ddHelper.isDropTargetValid(pd)).toBe(true); // "dropTarget is valid"
   expect(ddHelper.isDropTargetValid(pd.template)).toBe(true); // "dropTarget is valid (pd template)"
 });
-test("SurveyElements: isDropTargetValid && maxNestedPanels", () => {
+test("SurveyElements: isDropTargetValid && maxPanelNestingLevel", () => {
   const survey = new SurveyModel({
     elements: [
       {
@@ -349,7 +350,7 @@ test("SurveyElements: isDropTargetValid && maxNestedPanels", () => {
   expect(ddHelper.isDropTargetValid(survey.getQuestionByName("q2"))).toBe(false);
   expect(ddHelper.isDropTargetValid(survey.getPanelByName("panel2"), undefined, DropIndicatorPosition.Inside)).toBe(false);
 });
-test("SurveyElements: isDropTargetValid && maxNestedPanels, #6109", () => {
+test("SurveyElements: isDropTargetValid && maxPanelNestingLevel, #6109", () => {
   const survey = new SurveyModel({
     elements: [
       {
@@ -1229,8 +1230,8 @@ test("Support onDragDropAllow, Bug#4572", (): any => {
   creator.onDragDropAllow.add((sender, options) => {
     counter++;
     surveyQuestionCount = options.survey.getAllQuestions().length;
-    targetName = options.target.name;
-    sourceName = options.source.name;
+    targetName = options.toElement.name;
+    sourceName = options.draggedElement.name;
     parentName = options.parent.name;
     options.allow = !!options.insertAfter;
   });
@@ -1408,7 +1409,7 @@ test("Support onDragDropAllow&allowDropNextToAnother, #5621", (): any => {
     ]
   };
   creator.onDragDropAllow.add((sender, options) => {
-    (<any>options).allowDropNextToAnother = false;
+    options.allowDropNextToAnother = false;
   });
   const ddHelper: any = creator.dragDropSurveyElements;
   const q1 = creator.survey.getQuestionByName("question1");
@@ -1563,6 +1564,55 @@ test("onQuestionAdded doesn't fire when drag drop existing element", () => {
   });
   expect(log).toBe("");
 });
+test("onQuestionAdded doesn't fire when drag drop existing element on new page, Bug#7051", () => {
+  const json = {
+    "elements": [
+      { "type": "text", "name": "q1", },
+      { "type": "text", "name": "q2", },
+      { "type": "text", "name": "q3", },
+    ]
+  };
+  let log = "";
+
+  const creator = new CreatorTester();
+  creator.JSON = json;
+  creator.onQuestionAdded.add((s, o) => {
+    log += "->added:" + o.question.name;
+  });
+  const survey = creator.survey;
+  const q1 = survey.getQuestionByName("q1");
+  new QuestionAdornerViewModel(creator, q1, null as any);
+  const desigerTab = creator.getPlugin("designer").model as TabDesignerViewModel;
+  new PageAdorner(creator, desigerTab.newPage);
+  creator.selectElement(q1);
+
+  const ddHelper: any = creator.dragDropSurveyElements;
+  ddHelper.draggedElement = q1;
+  ddHelper["isDraggedElementSelected"] = true;
+
+  ddHelper.dragOverCore(desigerTab.newPage, DropIndicatorPosition.Inside);
+  ddHelper.doDrop();
+  expect(survey.toJSON()).toStrictEqual({
+    "pages": [
+      {
+        "name": "page1",
+        "elements": [
+          { "name": "q2", "type": "text", },
+          { "name": "q3", "type": "text", },
+        ],
+      },
+      {
+        "name": "page2",
+        "elements": [
+          { "name": "q1", "type": "text", },
+        ],
+      },
+    ],
+  });
+  expect(log).toBe("");
+  ddHelper.clear();
+  expect(ddHelper["isDraggedElementSelected"]).toBeFalsy();
+});
 test("onQuestionAdded fires when drag drop new element", () => {
   const json = {
     "elements": [
@@ -1603,6 +1653,84 @@ test("onQuestionAdded fires when drag drop new element", () => {
     ],
   });
   expect(log).toBe("->added:q4");
+});
+test("Remove dragged text question immediately on adding it via onQuestionAdded, Bug#7652", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      { type: "text", name: "q1" }
+    ]
+  };
+  creator.onQuestionAdded.add((sender, options) => {
+    const q = options.question;
+    if (q.getType() === "text") {
+      q.delete();
+    }
+  });
+  const survey = creator.survey;
+  const q1 = survey.getQuestionByName("q1");
+  new QuestionAdornerViewModel(creator, q1, null as any);
+  const designerTab = creator.getPlugin("designer").model as TabDesignerViewModel;
+  new PageAdorner(creator, designerTab.newPage);
+
+  const ddHelper: any = creator.dragDropSurveyElements;
+  const newQuestion = new QuestionTextModel("q2");
+  ddHelper.draggedElement = newQuestion;
+
+  expect(() => {
+    ddHelper.dragOverCore(designerTab.newPage, DropIndicatorPosition.Inside);
+    ddHelper.doDrop();
+  }).not.toThrow();
+
+  expect(survey.getAllQuestions().filter(q => q.getType() === "text")).toHaveLength(1);
+  expect(survey.getAllQuestions()).toHaveLength(1);
+  expect(survey.getQuestionByName("q1")).toBeTruthy();
+  expect(survey.getQuestionByName("q2")).toBeFalsy();
+});
+test("onQuestionAdded doesn't fire when drag drop not selected existing element on new page, Bug#7628", () => {
+  const json = {
+    "elements": [
+      { "type": "text", "name": "q1" },
+      { "type": "text", "name": "q2" },
+      { "type": "text", "name": "q3" },
+    ]
+  };
+  let log = "";
+
+  const creator = new CreatorTester();
+  creator.JSON = json;
+  creator.onQuestionAdded.add((s, o) => {
+    log += "->added:" + o.question.name;
+  });
+  const survey = creator.survey;
+  const q1 = survey.getQuestionByName("q1");
+  new QuestionAdornerViewModel(creator, q1, null as any);
+  const designerTab = creator.getPlugin("designer").model as TabDesignerViewModel;
+  new PageAdorner(creator, designerTab.newPage);
+
+  const ddHelper: any = creator.dragDropSurveyElements;
+  ddHelper.draggedElement = q1;
+
+  ddHelper.dragOverCore(designerTab.newPage, DropIndicatorPosition.Inside);
+  ddHelper.doDrop();
+  expect(survey.toJSON()).toStrictEqual({
+    "pages": [
+      {
+        "name": "page1",
+        "elements": [
+          { "name": "q2", "type": "text" },
+          { "name": "q3", "type": "text" },
+        ],
+      },
+      {
+        "name": "page2",
+        "elements": [
+          { "name": "q1", "type": "text" },
+        ],
+      },
+    ],
+  });
+  expect(log).toBe("");
 });
 test("draggedElementType", () => {
   const survey = new SurveyModel({});
@@ -1733,4 +1861,51 @@ test("drag drop move page shouldn't raise survey onPageAdded", () => {
   ddHelper.doDrop();
   expect(p3["draggedFrom"]).toStrictEqual(3);
   expect(pageAddedCounter).toBe(0);
+});
+
+test("SurveyElements: isDropTargetValid && forbiddenNestedElements", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        type: "panel", name: "panel1",
+        elements: [
+          {
+            type: "panel", name: "panel3",
+            elements: [
+              { type: "panel", name: "panel5" },
+              { type: "paneldynamic", name: "panel6" }
+            ]
+          },
+          { type: "paneldynamic", name: "panel4" }
+        ]
+      },
+      { type: "paneldynamic", name: "panel2" },
+      { type: "expression", name: "question1" },
+      { type: "file", name: "question2" },
+      { type: "text", name: "question3" }
+    ]
+  };
+  creator.forbiddenNestedElements = { "panel": ["expression"], "paneldynamic": ["file", "radiogroup"] };
+  const panel6 = creator.survey.getQuestionByName("panel6") as QuestionPanelDynamicModel;
+  const panel5 = creator.survey.getPanelByName("panel5") as PanelModel;
+  const question1 = creator.survey.getQuestionByName("question1");
+  const question2 = creator.survey.getQuestionByName("question2");
+  const question3 = creator.survey.getQuestionByName("question3");
+  const ddHelper: any = creator.dragDropSurveyElements;
+
+  ddHelper.draggedElement = question1;
+  expect(ddHelper.isDropTargetValid(panel6, undefined, DropIndicatorPosition.Top)).toBe(false);
+  expect(ddHelper.isDropTargetValid(panel6.template, undefined, DropIndicatorPosition.Inside)).toBe(true);
+  expect(ddHelper.isDropTargetValid(panel5, undefined, DropIndicatorPosition.Inside)).toBe(false);
+
+  ddHelper.draggedElement = question2;
+  expect(ddHelper.isDropTargetValid(panel6, undefined, DropIndicatorPosition.Top)).toBe(true);
+  expect(ddHelper.isDropTargetValid(panel6.template, undefined, DropIndicatorPosition.Inside)).toBe(false);
+  expect(ddHelper.isDropTargetValid(panel5, undefined, DropIndicatorPosition.Inside)).toBe(true);
+
+  ddHelper.draggedElement = question3;
+  expect(ddHelper.isDropTargetValid(panel6, undefined, DropIndicatorPosition.Top)).toBe(true);
+  expect(ddHelper.isDropTargetValid(panel6.template, undefined, DropIndicatorPosition.Inside)).toBe(true);
+  expect(ddHelper.isDropTargetValid(panel5, undefined, DropIndicatorPosition.Inside)).toBe(true);
 });

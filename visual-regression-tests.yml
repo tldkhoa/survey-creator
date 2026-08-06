@@ -20,7 +20,7 @@ trigger:
       - v*.*.*
 
 pool:
-  vmImage: "windows-latest"
+  name: main-selfhosted
 
 jobs:
   - job: CreatorV2Core
@@ -125,11 +125,11 @@ jobs:
         persistCredentials: true
         clean: true
 
-      - task: PowerShell@2
-        displayName: "update Google Chrome to latest"
-        inputs:
-          targetType: "inline"
-          script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
+      # - task: PowerShell@2
+      #   displayName: "update Google Chrome to latest"
+      #   inputs:
+      #     targetType: "inline"
+      #     script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
 
       - task: NodeTool@0
         inputs:
@@ -228,9 +228,9 @@ jobs:
         condition: ne(variables.NPM_CACHE_RESTORED_ROOT, 'true')
 
       - script: |
-          cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-react
-          npx puppeteer browsers install chrome
-        displayName: "install chrome"
+          cd $(Build.SourcesDirectory)/survey-creator
+          npm run postinstall
+        displayName: "install chrome playwright"
 
       - script: |
           cd $(Build.SourcesDirectory)/survey-creator
@@ -286,25 +286,27 @@ jobs:
 
       - script: |
           cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-react
-          npm run visual-regression-tests:ci
-        displayName: "Visual Regression Tests CreatorV2 React"
-
-      - task: CopyFiles@2
-        inputs:
-          SourceFolder: "$(Build.SourcesDirectory)/survey-creator/visualRegressionTests"
-          Contents: "**"
-          TargetFolder: "$(Build.ArtifactStagingDirectory)/Creator_React_VRT"
-          OverWrite: true
-        condition: always()
-        displayName: "copy vrt react artifacts"
+          npm run test:scr:ci
+        displayName: "Screenshot Tests CreatorV2 React"
 
       - task: PublishBuildArtifacts@1
         inputs:
-          PathtoPublish: "$(Build.ArtifactStagingDirectory)/Creator_React_VRT/"
-          ArtifactName: "Creator_React_VRT"
+          PathtoPublish: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-react/test-results"
+          ArtifactName: "Creator_React_SCR"
           publishLocation: "Container"
         condition: always()
-        displayName: "publish vrt react artifacts"
+        displayName: "Publish scr test artifacts"
+
+      - task: PublishTestResults@2
+        displayName: "Publish scr test results"
+        inputs:
+          searchFolder: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-react/test-results"
+          testResultsFormat: "JUnit"
+          testResultsFiles: "e2e-junit-results.xml"
+          mergeTestResults: true
+          failTaskOnFailedTests: true
+          testRunTitle: "Creator React SCR Tests"
+        condition: always()
 
   # ======================= CreatorV2Angular ======================= #
   - job: CreatorV2Angular
@@ -315,11 +317,11 @@ jobs:
         persistCredentials: true
         clean: true
 
-      - task: PowerShell@2
-        displayName: "update Google Chrome to latest"
-        inputs:
-          targetType: "inline"
-          script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
+      # - task: PowerShell@2
+      #   displayName: "update Google Chrome to latest"
+      #   inputs:
+      #     targetType: "inline"
+      #     script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
 
       - task: NodeTool@0
         inputs:
@@ -403,13 +405,13 @@ jobs:
         displayName: "npm install"
 
       - script: |
-          cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-angular
-          npx puppeteer browsers install chrome
-        displayName: "install chrome"
+          cd $(Build.SourcesDirectory)/survey-creator
+          npm run postinstall
+        displayName: "install chrome playwright"
 
       - script: |
           cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-angular
-          rmdir node_modules\survey-angular-ui
+          rmdir node_modules/survey-angular-ui
         displayName: "delete survey-angular-ui symlink"
 
       - task: CopyFiles@2
@@ -437,25 +439,27 @@ jobs:
 
       - script: |
           cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-angular
-          npm run visual-regression-tests:ci
-        displayName: "Visual Regression Tests CreatorV2 Angular"
-
-      - task: CopyFiles@2
-        inputs:
-          SourceFolder: "$(Build.SourcesDirectory)/survey-creator/visualRegressionTests"
-          Contents: "**"
-          TargetFolder: "$(Build.ArtifactStagingDirectory)/Creator_Angular_VRT"
-          OverWrite: true
-        condition: always()
-        displayName: "copy vrt angular artifacts"
+          npm run test:scr:ci
+        displayName: "Screenshot Tests CreatorV2 Angular"
 
       - task: PublishBuildArtifacts@1
         inputs:
-          PathtoPublish: "$(Build.ArtifactStagingDirectory)/Creator_Angular_VRT/"
-          ArtifactName: "Creator_Angular_VRT"
+          PathtoPublish: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-angular/test-results"
+          ArtifactName: "Creator_Angular_SCR"
           publishLocation: "Container"
         condition: always()
-        displayName: "publish vrt angular artifacts"
+        displayName: "Publish scr test artifacts"
+
+      - task: PublishTestResults@2
+        displayName: "Publish scr test results"
+        inputs:
+          searchFolder: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-angular/test-results"
+          testResultsFormat: "JUnit"
+          testResultsFiles: "e2e-junit-results.xml"
+          mergeTestResults: true
+          failTaskOnFailedTests: true
+          testRunTitle: "Creator Angular SCR Tests"
+        condition: always()
 
   # ======================= CreatorV2Vue ======================= #
   - job: CreatorV2Vue
@@ -466,11 +470,11 @@ jobs:
         persistCredentials: true
         clean: true
 
-      - task: PowerShell@2
-        displayName: "update Google Chrome to latest"
-        inputs:
-          targetType: "inline"
-          script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
+      # - task: PowerShell@2
+      #   displayName: "update Google Chrome to latest"
+      #   inputs:
+      #     targetType: "inline"
+      #     script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
 
       - task: NodeTool@0
         inputs:
@@ -554,13 +558,13 @@ jobs:
         displayName: "npm install"
 
       - script: |
-          cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-vue
-          npx puppeteer browsers install chrome
-        displayName: "install chrome"
+          cd $(Build.SourcesDirectory)/survey-creator
+          npm run postinstall
+        displayName: "install chrome playwright"
 
       - script: |
           cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-vue
-          rmdir node_modules\survey-vue3-ui
+          rmdir node_modules/survey-vue3-ui
         displayName: "delete survey-vue3-ui symlink"
 
       - task: CopyFiles@2
@@ -588,27 +592,29 @@ jobs:
 
       - script: |
           cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-vue
-          npm run visual-regression-tests:ci
-        displayName: "Visual Regression Tests CreatorV2 Vue"
-
-      - task: CopyFiles@2
-        inputs:
-          SourceFolder: "$(Build.SourcesDirectory)/survey-creator/visualRegressionTests"
-          Contents: "**"
-          TargetFolder: "$(Build.ArtifactStagingDirectory)/Creator_Vue_VRT"
-          OverWrite: true
-        condition: always()
-        displayName: "copy vrt vue artifacts"
+          npm run test:scr:ci
+        displayName: "Screenshot Tests CreatorV2 Vue"
 
       - task: PublishBuildArtifacts@1
         inputs:
-          PathtoPublish: "$(Build.ArtifactStagingDirectory)/Creator_Vue_VRT/"
-          ArtifactName: "Creator_Vue_VRT"
+          PathtoPublish: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-vue/test-results"
+          ArtifactName: "Creator_Vue_SCR"
           publishLocation: "Container"
         condition: always()
-        displayName: "publish vrt vue artifacts"
+        displayName: "Publish scr test artifacts"
 
-  - job: CreatorV2JS
+      - task: PublishTestResults@2
+        displayName: "Publish scr test results"
+        inputs:
+          searchFolder: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-vue/test-results"
+          testResultsFormat: "JUnit"
+          testResultsFiles: "e2e-junit-results.xml"
+          mergeTestResults: true
+          failTaskOnFailedTests: true
+          testRunTitle: "Creator Vue SCR Tests"
+        condition: always()
+
+  - job: Preact_ShadowDOM_BoxSizing
     dependsOn: CreatorV2Core
     steps:
       - checkout: self
@@ -616,11 +622,11 @@ jobs:
         persistCredentials: true
         clean: true
 
-      - task: PowerShell@2
-        displayName: "update Google Chrome to latest"
-        inputs:
-          targetType: "inline"
-          script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
+      # - task: PowerShell@2
+      #   displayName: "update Google Chrome to latest"
+      #   inputs:
+      #     targetType: "inline"
+      #     script: '$Path = $env:TEMP; $Installer = ''chrome_installer.exe''; Invoke-WebRequest -Uri ''http://dl.google.com/chrome/install/375.126/chrome_installer.exe'' -OutFile $Path\$Installer; Start-Process -FilePath $Path\$Installer -Args ''/silent /install'' -Verb RunAs -Wait; Remove-Item -Path $Path\$Installer'
 
       - task: NodeTool@0
         inputs:
@@ -731,9 +737,9 @@ jobs:
         condition: ne(variables.NPM_CACHE_RESTORED, 'true')
 
       - script: |
-          cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-js
-          npx puppeteer browsers install chrome
-        displayName: "install chrome"
+          cd $(Build.SourcesDirectory)/survey-creator
+          npm run postinstall
+        displayName: "install chrome playwright"
 
       # update 'file' npm dependencies in case of cache
       - task: CopyFiles@2
@@ -776,22 +782,24 @@ jobs:
 
       - script: |
           cd $(Build.SourcesDirectory)/survey-creator/packages/survey-creator-js
-          npm run visual-regression-tests:ci
-        displayName: "Visual Regression Tests CreatorV2 JS"
-
-      - task: CopyFiles@2
-        inputs:
-          SourceFolder: "$(Build.SourcesDirectory)/survey-creator/visualRegressionTests"
-          Contents: "**"
-          TargetFolder: "$(Build.ArtifactStagingDirectory)/Creator_JS_VRT"
-          OverWrite: true
-        condition: always()
-        displayName: "copy vrt JS artifacts"
+          npm run test:scr:ci
+        displayName: "Screenshot Tests CreatorV2 JS"
 
       - task: PublishBuildArtifacts@1
         inputs:
-          PathtoPublish: "$(Build.ArtifactStagingDirectory)/Creator_JS_VRT/"
-          ArtifactName: "Creator_JS_VRT"
+          PathtoPublish: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-js/test-results"
+          ArtifactName: "Creator_JS_SCR"
           publishLocation: "Container"
         condition: always()
-        displayName: "publish vrt JS artifacts"
+        displayName: "Publish scr test artifacts"
+
+      - task: PublishTestResults@2
+        displayName: "Publish scr test results"
+        inputs:
+          searchFolder: "$(Build.SourcesDirectory)/survey-creator/packages/survey-creator-js/test-results"
+          testResultsFormat: "JUnit"
+          testResultsFiles: "e2e-junit-results.xml"
+          mergeTestResults: true
+          failTaskOnFailedTests: true
+          testRunTitle: "Creator JS SCR Tests"
+        condition: always()

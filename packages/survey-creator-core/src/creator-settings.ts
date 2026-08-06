@@ -1,7 +1,8 @@
 import {
   Base, IAction, ItemValue,
   JsonObjectProperty, MatrixDropdownColumn, Question,
-  SurveyModel, ILocalizableString, PopupBaseViewModel, PageModel
+  SurveyModel, ILocalizableString, PopupBaseViewModel, PageModel, ILocalizableOwner, LocalizableString,
+  settings as surveyLibSettings
 } from "survey-core";
 
 /**
@@ -11,6 +12,8 @@ export enum QuestionConvertMode {
   AllTypes,
   CompatibleTypes
 }
+var openBracketValue = "";
+var closeBracketValue = "";
 export var settings = {
   translation: {
     sortByName: false,
@@ -37,6 +40,7 @@ export var settings = {
     contains: ["checkbox", "text", "comment"],
     notcontains: ["checkbox", "text", "comment"],
     anyof: ["selectbase"],
+    noneof: ["selectbase"],
     allof: ["checkbox"],
     greater: ["!checkbox", "!imagepicker", "!boolean", "!file"],
     less: ["!checkbox", "!imagepicker", "!boolean", "!file"],
@@ -67,8 +71,10 @@ export var settings = {
     visibleActions: new Array<string>(),
     invisibleTriggers: new Array<string>(),
     logicItemTitleMaxChars: 50,
-    openBracket: "{",
-    closeBracket: "}",
+    get openBracket(): string { return openBracketValue || surveyLibSettings.expressionVariableDelimiters.start; },
+    set openBracket(val: string) { openBracketValue = val; },
+    get closeBracket(): string { return closeBracketValue || surveyLibSettings.expressionVariableDelimiters.end; },
+    set closeBracket(val: string) { closeBracketValue = val; },
     /**
      * Set these properties to false if you don't want to update expressions on changing question and column names and on changing choices values
      */
@@ -128,25 +134,7 @@ export var settings = {
         choices: ["Item 1", "Item 2", "Item 3"]
       },
       imagepicker: {
-        imageFit: "cover",
-        choices: [
-          {
-            value: "Image 1",
-            imageLink: "https://surveyjs.io/Content/Images/examples/image-picker/lion.jpg"
-          },
-          {
-            value: "Image 2",
-            imageLink: "https://surveyjs.io/Content/Images/examples/image-picker/giraffe.jpg"
-          },
-          {
-            value: "Image 3",
-            imageLink: "https://surveyjs.io/Content/Images/examples/image-picker/panda.jpg"
-          },
-          {
-            value: "Image 4",
-            imageLink: "https://surveyjs.io/Content/Images/examples/image-picker/camel.jpg"
-          }
-        ]
+        imageFit: "cover"
       },
       image: {
         imageFit: "cover",
@@ -186,7 +174,8 @@ export var settings = {
     indentation: 2,
     exportFileName: "survey.json"
   },
-  useLegacyIcons: false
+  useLegacyIcons: false,
+  pageContentLazyRendering: true,
 };
 export interface ICollectionItemAllowOperations {
   allowDelete: boolean;
@@ -202,44 +191,45 @@ export interface ICreatorPlugin {
   defaultAllowingDeactivate?: () => boolean | undefined;
   dispose?: () => void;
   onDesignerSurveyPropertyChanged?: (obj: Base, propName: string) => void;
+  onLocaleChanged?: () => void;
+  getLicenseText?: (hasCreatorLicense: boolean, creatorKeyDateString: string) => string;
+  addFooterActions?: () => void;
   model: Base;
 }
 
 export interface ITabOptions {
   name: string;
-  plugin: ICreatorPlugin;
+  plugin?: ICreatorPlugin;
+  pluginCreator?: () => ICreatorPlugin;
   title?: string;
   iconName?: string;
   componentName?: string;
   index?: number;
+  isInternal?: boolean;
 }
 
 export interface ISurveyCreatorOptions {
   isMobileView: boolean;
   alwaySaveTextInPropertyEditors: boolean;
   readOnly: boolean;
-  maxLogicItemsInCondition: number;
-  /**
-   * @deprecated
-   */
-  showObjectTitles: boolean;
-  /**
-   * @deprecated
-   */
-  showTitlesInExpressions: boolean;
+  logicMaxItemsInCondition: number;
+  logicAllowTextEditExpressions: boolean;
   useElementTitles: boolean;
-  allowEditExpressionsInTextEditor: boolean;
-  maximumColumnsCount: number;
-  minimumChoicesCount: number;
-  maximumChoicesCount: number;
-  maximumRowsCount: number;
-  maximumRateValues: number;
-  maxNestedPanels: number;
+  maxColumns: number;
+  minChoices: number;
+  maxChoices: number;
+  maxRows: number;
+  maxRateValues: number;
+
+  maxPanelNestingLevel: number;
+  forbiddenNestedElements: { panel: string[], paneldynamic: string[] };
+
   enableLinkFileEditor: boolean;
-  inplaceEditForValues: boolean;
+  inplaceEditChoiceValues: boolean;
   rootElement?: HTMLElement;
   previewShowResults: boolean;
   showOneCategoryInPropertyGrid: boolean;
+  trimValues: boolean;
   getObjectDisplayName(obj: Base, area: string, reason: string, displayName: string): string;
   getElementAddornerCssCallback(obj: Base, className: string): string;
   onCanShowPropertyCallback(
@@ -345,6 +335,12 @@ export interface ISurveyCreatorOptions {
     callback: (status: string, data: any) => any,
     context?: { element: Base, item?: any, elementType?: string, propertyName?: string }
   ): void;
+  clearFiles(
+    value: any,
+    question: Question,
+    callback: (status: string, data: any) => any,
+    context?: { element: Base, item?: any, elementType?: string, propertyName?: string }
+  ): void;
   getHasMachineTranslation(): boolean;
   doMachineTranslation(fromLocale: string, toLocale: string, strings: Array<string>, callback: (translated: Array<string>) => void): void;
   chooseFiles(
@@ -354,9 +350,14 @@ export interface ISurveyCreatorOptions {
   ): void;
   translationLocalesOrder: Array<string>;
   canAddPage(pageToAdd?: PageModel): boolean;
+  expressionsValidateFunctions?: boolean;
+  expressionsValidateVariables?: boolean;
+  expressionsValidateSyntax?: boolean;
+  expressionsValidateSemantics?: boolean;
 }
 
-export class EmptySurveyCreatorOptions implements ISurveyCreatorOptions {
+export class EmptySurveyCreatorOptions implements ISurveyCreatorOptions, ILocalizableOwner {
+  logicMaxItemsInCondition: number;
   previewShowResults: boolean;
   rootElement: HTMLElement;
   enableLinkFileEditor: boolean;
@@ -366,26 +367,20 @@ export class EmptySurveyCreatorOptions implements ISurveyCreatorOptions {
   isMobileView: boolean = false;
   alwaySaveTextInPropertyEditors: boolean;
   readOnly: boolean;
-  maxLogicItemsInCondition: number;
-  /**
-   * @deprecated
-   */
-  showObjectTitles: boolean;
-  /**
-   * @deprecated
-   */
-  showTitlesInExpressions: boolean;
   useElementTitles: boolean;
-  allowEditExpressionsInTextEditor: boolean = true;
-  maximumColumnsCount: number = settings.propertyGrid.maximumColumnsCount;
-  minimumChoicesCount: number = settings.propertyGrid.minimumChoicesCount;
-  maximumChoicesCount: number = settings.propertyGrid.maximumChoicesCount;
-  maximumRowsCount: number = settings.propertyGrid.maximumRowsCount;
-  maximumRateValues: number = settings.propertyGrid.maximumRateValues;
+  logicAllowTextEditExpressions: boolean = true;
+  maxColumns: number = settings.propertyGrid.maxColumns;
+  minChoices: number = settings.propertyGrid.minChoices;
+  maxChoices: number = settings.propertyGrid.maxChoices;
+  maxRows: number = settings.propertyGrid.maxRows;
+  maxRateValues: number = settings.propertyGrid.maxRateValues;
   machineTranslationValue: boolean = false;
-  inplaceEditForValues: boolean = false;
-  maxNestedPanels: number = -1;
+  inplaceEditChoiceValues: boolean = false;
+  maxPanelNestingLevel: number = -1;
+  forbiddenNestedElements: { panel: string[], paneldynamic: string[] };
+
   showOneCategoryInPropertyGrid: boolean;
+  trimValues: boolean;
 
   getObjectDisplayName(obj: Base, area: string, reason: string, displayName: string): string {
     return displayName;
@@ -511,9 +506,32 @@ export class EmptySurveyCreatorOptions implements ISurveyCreatorOptions {
     question: Question,
     callback: (status: string, data: any) => any
   ): void { }
+  clearFiles(value: any, question: Question, callback: (status: string, data: any) => any, context?: { element: Base, item?: any, elementType?: string, propertyName?: string }): void {
+  }
   getHasMachineTranslation(): boolean { return this.machineTranslationValue; }
   doMachineTranslation(fromLocale: string, toLocale: string, strings: Array<string>, callback: (translated: Array<string>) => void): void { }
   chooseFiles(input: HTMLInputElement, callback: (files: File[]) => void, context?: { element: Base, item?: any, elementType?: string, propertyName?: string }): void { }
   translationLocalesOrder: Array<string> = [];
   canAddPage(pageToAdd?: PageModel): boolean { return true; }
+
+  // ILocalizableOwner implemented
+  getLocale(): string {
+    return "";
+  }
+  getMarkdownHtml(text: string, name: string, item?: any): string {
+    return text;
+  }
+  getProcessedText(text: string): string {
+    return text;
+  }
+  getRenderer(name: string): string {
+    return name;
+  }
+  getRendererContext(locStr: LocalizableString) {
+    return locStr;
+  }
+  expressionsValidateFunctions: boolean = true;
+  expressionsValidateVariables: boolean = false;
+  expressionsValidateSyntax: boolean = true;
+  expressionsValidateSemantics: boolean = true;
 }

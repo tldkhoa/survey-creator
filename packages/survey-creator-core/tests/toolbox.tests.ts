@@ -44,7 +44,7 @@ test("toolbox reorder items", (): any => {
   expect(toolbox.items[1].name).toEqual("radiogroup");
   expect(toolbox.items[2].name).toEqual("countries");
   expect(toolbox.items[2].title).toEqual("countries");
-  expect(toolbox.items[2].tooltip).toEqual("countries");
+  expect(toolbox.items[2].getTooltip()).toEqual("countries");
   toolbox.orderedQuestions = ["dropdown", "countries", "radiogroup"];
   expect(toolbox.items[0].name).toEqual("dropdown");
   expect(toolbox.items[1].name).toEqual("countries");
@@ -157,7 +157,7 @@ test("toolbox default categories actions separator", (): any => {
 test("toolbox default categories", (): any => {
   var toolbox = new QuestionToolbox(undefined, undefined, true);
   expect(toolbox.categories.length).toBe(5);
-  expect(toolbox.categories[0].items.length).toBe(9);
+  expect(toolbox.categories[0].items.length).toBe(10);
   expect(toolbox.categories[1].items.length).toBe(3);
   expect(toolbox.categories[2].items.length).toBe(2);
   expect(toolbox.categories[3].items.length).toBe(3);
@@ -608,6 +608,21 @@ test("default toolbox JSON by question and converter", (): any => {
   expect(question.toJSON()["choices"]).toHaveLength(5);
   delete settings.toolbox.defaultJSON["radiogroup"];
 });
+test("default toolbox JSON for matrices, Bug#7394", (): any => {
+  settings.toolbox.defaultJSON["matrixdynamic"] = { cellType: "text", columns: [{ name: "col1" }] };
+  const creator = new CreatorTester();
+  const json: any = creator.toolbox.getItemByName("matrixdynamic").json;
+  creator.clickToolboxItem(json);
+  expect(creator.selectedElementName).toEqual("question1");
+  let question = <Question>creator.selectedElement;
+  expect(question.getType()).toEqual("matrixdynamic");
+  expect(question.toJSON()).toStrictEqual({
+    name: "question1",
+    cellType: "text",
+    columns: [{ name: "col1" }]
+  });
+  delete settings.toolbox.defaultJSON["matrixdynamic"];
+});
 test("Check that d&d not working for toobox invisible items in readOnly mode", (): any => {
   const creator = new CreatorTester();
   const oldOnPointerDown = DragOrClickHelper.prototype.onPointerDown;
@@ -682,6 +697,29 @@ test("Toolbox search", (): any => {
   expect(creator.toolbox.items.filter(item => item.visible).map(item => item.name)).toEqual(["matrixdropdown"]);
   creator.toolbox.searchManager.filterString = "read";
   expect(creator.toolbox.items.filter(item => item.visible).map(item => item.name)).toEqual(["expression"]);
+});
+
+test("Toolbox search in sub items", (): any => {
+  const creator = new CreatorTester();
+  creator.toolbox.searchEnabled = true;
+  const textItem = creator.toolbox.getItemByName("text") as QuestionToolboxItem;
+  expect(textItem.hasSubItems).toBe(true);
+  expect(textItem.items.some(i => i.id === "date")).toBe(true);
+
+  creator.toolbox.searchManager.filterString = "date";
+  const visibleItems = creator.toolbox.items.filter(item => item.visible);
+  expect(visibleItems.map(item => item.name)).toContain("text");
+
+  creator.toolbox.searchManager.filterString = "email";
+  const visibleItems2 = creator.toolbox.items.filter(item => item.visible);
+  expect(visibleItems2.map(item => item.name)).toContain("text");
+
+  creator.toolbox.searchManager.filterString = "nonexistentsubitem";
+  const visibleItems3 = creator.toolbox.items.filter(item => item.visible);
+  expect(visibleItems3.map(item => item.name)).not.toContain("text");
+
+  creator.toolbox.searchManager.filterString = "";
+  expect(creator.toolbox.items.filter(item => item.visible).length).toBe(creator.toolbox.items.length);
 });
 
 test("Toolbox search within categories with titles", (): any => {
@@ -827,9 +865,12 @@ test("ICustomQuestionTypeConfiguration.title should support a localizable, Bug#5
   });
   const creator = new CreatorTester({ questionTypes: ["text", "checkbox"] });
   const item = creator.toolbox.getItemByName("newquestion") as QuestionToolboxItem;
+  expect(item.titles).toBeTruthy();
   expect(item.title).toBe("New Question en");
+  expect(item.locTitle.renderedHtml).toBe("New Question en");
   creator.locale = "de";
   expect(item.title).toBe("New Question de");
+  expect(item.locTitle.renderedHtml).toBe("New Question de");
   ComponentCollection.Instance.clear();
 });
 
@@ -877,7 +918,7 @@ test("Check toolbox getAnimatedElement methods", (): any => {
   expect(toolbox.classNames.indexOf(isFlyoutToCompactRunningClass) >= 0).toBeFalsy();
   surveySettings.animationEnabled = false;
 });
-test("Update subitems on locale change, Bug#6014", (): any => {
+test("Update subitems on locale change, Bug#6014, #1", (): any => {
   const creator = new CreatorTester({ questionTypes: ["text", "checkbox"] });
   creator.locale = "de";
   const checkbox = creator.toolbox.getItemByName("checkbox") as QuestionToolboxItem;
@@ -885,4 +926,52 @@ test("Update subitems on locale change, Bug#6014", (): any => {
   const text = creator.toolbox.getItemByName("text") as QuestionToolboxItem;
   expect(text.getSubitem("color").locTitle.renderedHtml).toBe("Farbe");
   creator.locale = "en";
+});
+test("Update subitems on locale change, Bug#6014, #2", (): any => {
+  const creator = new CreatorTester({ questionTypes: ["text"] });
+  creator.toolbox.addItem({ name: "test1", json: {}, titles: { de: "Test-de", en: "Test" } });
+  expect(creator.toolbox.getItemByName("test1").title).toBe("Test");
+  creator.locale = "de";
+  expect(creator.toolbox.getItemByName("test1").title).toBe("Test-de");
+
+  creator.toolbox.addItem({ name: "test2", json: {}, titles: { de: "Test2-de", default: "Test2" } });
+  expect(creator.toolbox.getItemByName("test2").title).toBe("Test2-de");
+  creator.locale = "en";
+  expect(creator.toolbox.getItemByName("test2").title).toBe("Test2");
+  creator.toolbox.addItem({ name: "test3", json: {}, title: "Test3" });
+  expect(creator.toolbox.getItemByName("test3").title).toBe("Test3");
+  creator.locale = "de";
+  expect(creator.toolbox.getItemByName("test3").title).toBe("Test3");
+  creator.locale = "en";
+  creator.toolbox.addItem({ name: "test4", json: {} });
+  expect(creator.toolbox.getItemByName("test4").title).toBe("test4");
+});
+test("Get default toolbox categories", (): any => {
+  ComponentCollection.Instance.add({ name: "test", title: "Test", questionJSON: { "type": "text", "title": "1" } });
+  const creator = new CreatorTester({ questionTypes: ["text"] });
+  const categories = creator.toolbox.getDefaultCategories();
+  expect(categories.map(c => ({ name: c.name, items: c.items.map(i => i.name) }))).toEqual([{ name: "text", items: ["text"] }, { name: "general", items: ["test"] }]);
+  ComponentCollection.Instance.remove("test");
+});
+test("toolbox category localization Bug#7284", (): any => {
+  const creator = new CreatorTester();
+  creator.toolbox.showCategoryTitles = true;
+  expect(creator.toolbox.categories[0].title).toBe("Choice Questions");
+  creator.locale = "de";
+  expect(creator.toolbox.categories[0].title).toBe("Auswahl-Fragen");
+});
+
+test("Sidebar: toolboxAction title is localized with locTitleName ed.toolbox", () => {
+  const creator = new CreatorTester({ toolboxLocation: "sidebar" });
+  const toolboxAction = creator.getActionBarItem("svd-toolbox");
+  expect(toolboxAction).toBeTruthy();
+  expect(toolboxAction.locTitleName).toEqual("ed.toolbox");
+  expect(toolboxAction.title).toEqual("Toolbox");
+
+  creator.locale = "de";
+  expect(toolboxAction.title).toEqual("Werkzeugleiste");
+  expect(toolboxAction.locTitle?.text).toEqual("Werkzeugleiste");
+
+  creator.locale = "";
+  expect(toolboxAction.title).toEqual("Toolbox");
 });

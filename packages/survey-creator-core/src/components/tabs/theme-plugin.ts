@@ -1,4 +1,4 @@
-import { Action, ComputedUpdater, surveyCss, defaultThemeName, ITheme, EventBase, Serializer, settings as surveySettings, Question, IElement, SurveyModel, PanelModelBase, PanelModel, QuestionHtmlModel, QuestionFileModel, QuestionDropdownModel, QuestionCompositeModel, ItemValue, QuestionSelectBase } from "survey-core";
+import { Action, ComputedUpdater, surveyCss, defaultThemeName, ITheme, EventBase, Serializer, settings as surveySettings, Question, IElement, SurveyModel, PanelModelBase, PanelModel, QuestionHtmlModel, QuestionFileModel, QuestionDropdownModel, QuestionCompositeModel, ItemValue, QuestionSelectBase, CurrentPageChangedEvent } from "survey-core";
 import { settings } from "../../creator-settings";
 import { SurveyCreatorModel } from "../../creator-base";
 import { ICreatorPlugin } from "../../creator-settings";
@@ -16,28 +16,27 @@ import { themeModelPropertyGridDefinition } from "./theme-model-definition";
 import { propertyGridCss } from "../../property-grid-theme/property-grid";
 import { TabControlModel } from "../side-bar/tab-control-model";
 import { MenuButton } from "../../utils/actions";
-
+import { CreatorDomHelper } from "../../dom-helper";
 /**
  * An object that enables you to modify, add, and remove UI themes and handle theme-related events. To access this object, use the [`themeEditor`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#themeEditor) property on a Survey Creator instance:
- * 
+ *
  * ```js
  * const creatorOptions = { ... };
  * const creator = new SurveyCreator.SurveyCreator(creatorOptions);
  * creator.themeEditor.settingName = "value";
- * 
+ *
  * // In modular applications:
  * import { SurveyCreatorModel } from "survey-creator-core";
- * 
+ *
  * const creatorOptions = { ... };
  * const creator = new SurveyCreatorModel(creatorOptions);
  * creator.themeEditor.settingName = "value";
  * ```
- * 
+ *
  * [Theme Editor Documentation](https://surveyjs.io/survey-creator/documentation/theme-editor (linkStyle))
  */
 export class ThemeTabPlugin implements ICreatorPlugin {
   public static DefaultTheme = Themes["default-light"];
-  private allowModifyTheme: boolean = true;
   private previewAction: Action;
   private invisibleToggleAction: Action;
   private testAgainAction: Action;
@@ -52,11 +51,12 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   private undoAction: Action;
   private redoAction: Action;
   private advancedModeSwitcher: Switcher;
-  private inputFileElement: HTMLInputElement;
   private simulatorCssClasses: any = surveyCss[defaultThemeName];
   private _availableThemes = [].concat(PredefinedThemes);
   private _showOneCategoryInPropertyGrid: boolean = true;
   private _advancedModeValue = false;
+
+  public static iconName = "icon-theme";
 
   private tabControlModel: TabControlModel;
   public propertyGrid: PropertyGridModel;
@@ -219,7 +219,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
     if (options.name === "isMobileView") {
       this.updateVisibilityOfPropertyGridGroups();
     }
-  }
+  };
   private setVisibleIf(panelName: string, visibilityValue: boolean) {
     const panel = this.propertyGrid.survey.getPanelByName(panelName);
     if (!!panel) {
@@ -243,7 +243,6 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   }
 
   constructor(private creator: SurveyCreatorModel) {
-    creator.addTab({ name: "theme", plugin: this, iconName: "icon-theme" });
     this.simulatorCssClasses = surveyCss[defaultThemeName];
     this.tabControlModel = new TabControlModel(this.creator.sidebar);
     this.createActions().forEach(action => creator.toolbar.actions.push(action));
@@ -253,7 +252,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
     this.propertyGrid.showOneCategoryInPropertyGrid = this.showOneCategoryInPropertyGrid;
     const propertyGridViewModel = new PropertyGridViewModel(this.propertyGrid, creator);
     this.propertyGridTab = this.creator.sidebar.addPage("theme", "svc-property-grid", propertyGridViewModel);
-    this.propertyGridTab.caption = editorLocalization.getString("ed.themePropertyGridTitle");
+    this.propertyGridTab.locTitleName = "ed.themePropertyGridTitle";
     this.themeModel = new ThemeModel();
 
     creator.registerShortcut("undo_theme", {
@@ -287,6 +286,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   public previewDevice: string = "desktop";
 
   public activate(): void {
+    updateThemeEditorsDefaultFontFamily();
     this.model = new ThemeTabViewModel(this.creator, this.simulatorCssClasses);
     this.model.simulator.device = this.previewDevice;
     this.themeModel.initialize(this.creator.theme, this.creator.survey, this.creator);
@@ -294,8 +294,17 @@ export class ThemeTabPlugin implements ICreatorPlugin {
     this.update();
     this.propertyGrid.showOneCategoryInPropertyGrid = this.showOneCategoryInPropertyGrid;
     this.propertyGrid.survey.onOpenFileChooser.clear();
+    this.propertyGrid.obj = undefined;
     this.propertyGrid.obj = this.themeModel;
-    this.propertyGrid.survey.mode = "edit";
+    this.initPropertyGridSurvey();
+    this.creator.sidebar.activePage = this.propertyGridTab.id;
+    this.propertyGridTab.visible = true;
+    this.updateTabControl();
+    this.expandCategoryIfNeeded();
+  }
+
+  private initPropertyGridSurvey() {
+    this.propertyGrid.survey.readOnly = false;
     this.propertyGrid.survey.getAllQuestions().forEach(q => q.readOnly = false);
     this.onAvailableThemesChanged(this.availableThemes);
     this.updateAllowModifyTheme();
@@ -355,11 +364,8 @@ export class ThemeTabPlugin implements ICreatorPlugin {
     this.updatePropertyGridEditorsAvailability();
     this.updateVisibilityOfPropertyGridGroups();
     this.updatePropertyGridColorEditorWithPredefinedColors();
-    this.creator.sidebar.activePage = this.propertyGridTab.id;
-    this.propertyGridTab.visible = true;
-    this.updateTabControl();
-    this.expandCategoryIfNeeded();
   }
+
   private expandCategoryIfNeeded() {
     if (!this.model.survey.isEmpty) {
       this.propertyGrid.expandCategoryIfNeeded();
@@ -386,6 +392,15 @@ export class ThemeTabPlugin implements ICreatorPlugin {
         return action;
       });
       this.tabControlModel.topToolbar.setItems(pgTabs);
+
+      this.propertyGrid.survey.onCurrentPageChanged.add((sender: SurveyModel, options: CurrentPageChangedEvent) => {
+        const pgTabs = this.tabControlModel.topToolbar.actions;
+        pgTabs.forEach(action => {
+          action.active = action.id === options.newCurrentPage.name;
+        });
+        this.creator.sidebar.header.title = options.newCurrentPage.title;
+      });
+
       this.creator.sidebar.header.title = this.propertyGrid.survey.currentPage.title;
       this.creator.sidebar.header.subTitle = this.propertyGridTab.caption;
     }
@@ -425,7 +440,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
       this.resetTheme.enabled = getThemeFullName(sender.defaultSessionTheme) !== getThemeFullName(options.theme);
       this.saveThemeAction.enabled = true;
       this.onThemeSelected.fire(this, options);
-      if (this.creator.isAutoSave) {
+      if (this.creator.autoSaveEnabled) {
         this.processAutoSave();
       }
       this.propertyGrid.survey.editingObj = undefined;
@@ -445,7 +460,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
       this.resetTheme.enabled = true;
       this.saveThemeAction.enabled = true;
       this.onThemePropertyChanged.fire(this, options);
-      if (this.creator.isAutoSave) {
+      if (this.creator.autoSaveEnabled) {
         this.processAutoSave();
       }
     });
@@ -513,6 +528,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
 
     this.designerAction = new Action({
       id: "svd-designer",
+      css: "sv-action--svd-designer",
       iconName: "icon-config",
       iconSize: "auto",
       action: () => { this.creator.switchTab("designer"); },
@@ -523,6 +539,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
 
     this.prevPageAction = new Action({
       id: "prevPage",
+      css: "sv-action--prevPage",
       iconName: "icon-arrow-left_16x16",
       title: getLocString("ts.prevPage"),
       showTitle: false,
@@ -535,6 +552,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
 
     this.nextPageAction = new Action({
       id: "nextPage",
+      css: "sv-action--nextPage",
       iconName: "icon-arrow-right_16x16",
       showTitle: false,
       title: getLocString("ts.nextPage"),
@@ -544,6 +562,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
 
     this.previewAction = new Action({
       id: "svd-preview",
+      css: "sv-action--svd-preview",
       iconName: "icon-preview",
       iconSize: "auto",
       active: true,
@@ -603,8 +622,10 @@ export class ThemeTabPlugin implements ICreatorPlugin {
     });
     items.push(this.saveThemeAction);
 
+    const creator = this.creator;
     this.resetTheme = new Action({
       id: "svc-reset-theme",
+      css: "sv-action--reset-theme",
       iconName: "icon-reset",
       iconSize: "auto",
       locTitleName: "ed.themeResetButton",
@@ -615,13 +636,19 @@ export class ThemeTabPlugin implements ICreatorPlugin {
         surveySettings.confirmActionAsync(getLocString("ed.themeResetConfirmation"),
           (confirm) => {
             if (confirm) {
+              this.propertyGrid.survey.onOpenFileChooser.clear();
+              this.propertyGrid.obj = undefined;
               this.themeModel.resetTheme();
+              this.propertyGrid.obj = this.themeModel;
+              this.initPropertyGridSurvey();
+              this.updateTabControl();
             }
           },
           {
             applyTitle: getLocString("ed.themeResetConfirmationOk"),
             locale: editorLocalization.currentLocale,
-            cssClass: "sv-popup--confirm svc-creator-popup"
+            cssClass: "sv-popup--confirm svc-creator-popup",
+            rootElement: creator.rootElement
           }
         );
       }
@@ -661,18 +688,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
       component: "sv-action-bar-item",
       needSeparator: true,
       action: () => {
-        if (!document) return;
-        if (!this.inputFileElement) {
-          this.inputFileElement = document.createElement("input");
-          this.inputFileElement.type = "file";
-          this.inputFileElement.style.display = "none";
-          this.inputFileElement.onchange = () => {
-            if (this.inputFileElement.files.length < 1) return;
-            this.importFromFile(this.inputFileElement.files[0]);
-            this.inputFileElement.value = "";
-          };
-        }
-        this.inputFileElement.click();
+        CreatorDomHelper.openFileDialog((file: File) => this.importFromFile(file));
       }
     });
     items.push(this.importAction);
@@ -695,6 +711,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
     if (this.creator.showInvisibleElementsInTestSurveyTab) {
       this.invisibleToggleAction = new Action({
         id: "showInvisible",
+        css: "sv-action--showInvisible",
         iconName: "icon-invisible-items",
         iconSize: "auto",
         mode: "small",
@@ -768,7 +785,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   ) => void;
   /**
    * A function that is called each time users click the [Save button](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#showSaveButton) or [auto-save](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#autoSaveEnabled) is triggered to save a theme JSON object.
-   * 
+   *
    * For more information, refer to the [Save and Load Custom Themes](https://surveyjs.io/survey-creator/documentation/theme-editor#save-and-load-custom-themes) help topic.
    */
   public get saveThemeFunc() {
@@ -804,7 +821,7 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   /**
    * A list of UI themes from which users can select. You can sort this list if you want to reorder themes in Theme Editor.
    * @see addTheme
-   * @see removeTheme 
+   * @see removeTheme
    */
   public get availableThemes() {
     return [].concat(this._availableThemes);
@@ -916,13 +933,15 @@ export class ThemeTabPlugin implements ICreatorPlugin {
 
   /**
    * An event that is raised when users select a UI theme from a drop-down list, choose a dark or light color palette, and switch between regular and panelless theme modifications.
-   * 
+   *
    * Parameters:
-   * 
+   *
    * - `sender`: `ThemeTabPlugin`\
    * A `ThemeTabPlugin` instance that raised the event.
    * - `options.theme`: [`ITheme`](https://surveyjs.io/form-library/documentation/api-reference/itheme)\
    * A selected theme.
+   *
+   * [View Demo](https://surveyjs.io/survey-creator/examples/save-custom-theme/ (linkStyle))
    * @see availableThemes
    * @see addTheme
    * @see removeTheme
@@ -930,9 +949,9 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   public onThemeSelected = new EventBase<ThemeTabPlugin, { theme: ITheme }>();
   /**
    * An event that is raised when the value of a property or CSS variable in a theme JSON schema has changed.
-   * 
+   *
    * Parameters:
-   * 
+   *
    * - `sender`: `ThemeTabPlugin`\
    * A `ThemeTabPlugin` instance that raised the event.
    * - `options.name`: `string`\
@@ -943,9 +962,9 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   public onThemePropertyChanged = new EventBase<ThemeTabPlugin, { name: string, value: any }>();
   /**
    * An event that you can use to switch the current theme to read-only mode.
-   * 
+   *
    * Parameters:
-   * 
+   *
    * - `sender`: `ThemeTabPlugin`\
    * A `ThemeTabPlugin` instance that raised the event.
    * - `options.theme`: [`ITheme`](https://surveyjs.io/form-library/documentation/api-reference/itheme)\
@@ -957,10 +976,11 @@ export class ThemeTabPlugin implements ICreatorPlugin {
 
   /**
    * A Boolean value that indicates or specifies whether the Appearance category displays advanced settings.
-   * 
+   *
    * Default value: `false`
-   * 
+   *
    * [View Demo](https://surveyjs.io/survey-creator/examples/change-form-theme/ (linkStyle))
+   * @since 2.0.0
    */
   public get advancedModeEnabled(): boolean {
     return this._advancedModeValue;
@@ -968,5 +988,20 @@ export class ThemeTabPlugin implements ICreatorPlugin {
   public set advancedModeEnabled(newValue: boolean) {
     this._advancedModeValue = newValue;
     this.updateAdvancedModeQuestion(newValue);
+  }
+}
+
+export function updateThemeEditorsDefaultFontFamily() {
+  const getPropertyUpdater = className => propertyName => {
+    const property = Serializer.getProperty(className, propertyName);
+    if (property) {
+      property.defaultValue.family = settings.themeEditor.defaultFontFamily;
+    }
+  };
+  ["surveyTitle", "headerTitle", "surveyDescription", "headerDescription"].forEach(getPropertyUpdater("header"));
+  ["pageTitle", "pageDescription", "questionTitle", "questionDescription", "editorFont"].forEach(getPropertyUpdater("theme"));
+  const fontFamilyProperty = Serializer.getProperty("theme", "--sjs-font-family");
+  if (fontFamilyProperty) {
+    fontFamilyProperty.defaultValue = settings.themeEditor.defaultFontFamily;
   }
 }

@@ -143,11 +143,11 @@ test("Special choices editability", (): any => {
   expect(creator.isCanModifyProperty(q0.noneItem, "text")).toBeFalsy();
   expect(creator.isCanModifyProperty(q0.otherItem, "text")).toBeFalsy();
 
-  q0.hasSelectAll = true;
+  q0.showSelectAllItem = true;
   expect(creator.isCanModifyProperty(q0.selectAllItem, "text")).toBeTruthy();
-  q0.hasNone = true;
+  q0.showNoneItem = true;
   expect(creator.isCanModifyProperty(q0.noneItem, "text")).toBeTruthy();
-  q0.hasOther = true;
+  q0.showOtherItem = true;
   expect(creator.isCanModifyProperty(q0.otherItem, "text")).toBeTruthy();
 });
 
@@ -169,7 +169,7 @@ test("Edit matrix cell question", (): any => {
   let type;
   let columnName;
   creator.onModified.add((sender, options) => {
-    if(options.type === "MATRIX_CELL_EDITOR") {
+    if (options.type === "MATRIX_CELL_EDITOR") {
       modifiedCounter++;
       type = options.type;
       columnName = options.column.name;
@@ -184,9 +184,9 @@ test("Edit matrix cell question", (): any => {
   const editQuestion = <QuestionSelectBase>editSurvey.question;
   expect(editQuestion.getType()).toEqual("radiogroup");
   expect(editQuestion.inMatrixMode).toBeTruthy();
-  let objType: string = "";
+  let objType = "";
   creator.onCollectionItemAllowOperations.add((sender, options) => {
-    objType = options.obj.getType();
+    objType = options.element.getType();
   });
   editQuestion.choices = [1, 2, 3, 4];
   expect(creator.state).toBeFalsy();
@@ -338,4 +338,24 @@ test("Edit matrix cell question & default cellType, #5976", (): any => {
   editSurvey.apply();
   expect(matrix.columns[0].cellType).toBe("dropdown");
   expect(matrix.columns[0].choices).toHaveLength(2);
+});
+test("Edit matrix cell question & survey locale", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    locale: "de",
+    "elements": [
+      {
+        "type": "matrixdropdown",
+        "name": "q1",
+        "columns": [{ name: "column1" }],
+        "rows": ["row1", "row2"],
+        choices: [1, 2, 3, 4]
+      }
+    ]
+  };
+  const matrix = <QuestionMatrixDropdownModel>creator.survey.getQuestionByName("q1");
+  creator.selectElement(matrix.columns[0]);
+  let question = matrix.visibleRows[0].cells[0].question;
+  let editSurvey = new MatrixCellWrapperEditSurvey(creator, question, matrix.columns[0]);
+  expect(editSurvey.survey.locale).toEqual("de");
 });

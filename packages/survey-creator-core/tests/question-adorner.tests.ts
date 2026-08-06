@@ -1,5 +1,5 @@
 import { QuestionAdornerViewModel } from "../src/components/question";
-import { Action, ComponentCollection, PopupDropdownViewModel, QuestionPanelDynamicModel, QuestionRadiogroupModel, settings, SurveyElement, SurveyModel, settings as surveySettings } from "survey-core";
+import { Action, ComponentCollection, PopupDropdownViewModel, QuestionMatrixDropdownModel, QuestionPanelDynamicModel, QuestionRadiogroupModel, QuestionTextModel, settings, SurveyElement, SurveyModel, settings as surveySettings } from "survey-core";
 import { CreatorTester } from "./creator-tester";
 import { PageAdorner } from "../src/components/page";
 import { TabDesignerPlugin } from "../src/components/tabs/designer-plugin";
@@ -122,6 +122,33 @@ test("Check question converter with removed subitems", (): any => {
 
   surveySettings.animationEnabled = true;
 });
+test("Check question converter with cleard subitems, Bug#7436", (): any => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester();
+
+  // create subitems from new items (the same type, different json)
+
+  const textItem = creator.toolbox.getItemByName("text");
+
+  // Remove Default Subitems
+  textItem.clearSubitems();
+
+  creator.JSON = {
+    elements: [
+      { type: "text", name: "q1" },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1");
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+  const convertInputTypeAction = questionAdorner.actionContainer.getActionById("convertInputType");
+  expect(convertInputTypeAction).toBeFalsy();
+
+  surveySettings.animationEnabled = true;
+});
 
 test("Check question adorners icons", (): any => {
   const creator = new CreatorTester();
@@ -150,10 +177,10 @@ test("Check question adorners location", (): any => {
       { type: "text", name: "q1" },
     ]
   };
-  creator.onDefineElementMenuItems.add(function (editor, options) {
-    if (options.obj.isPage) return;
-    const objToAdd = options.obj;
-    options.items.unshift({
+  creator.onElementGetActions.add(function (editor, options) {
+    if (options.element.isPage) return;
+    const objToAdd = options.element;
+    options.actions.unshift({
       id: "addtosharedrepo"
     });
   });
@@ -524,6 +551,202 @@ test("Check question converter selected item for single subitems (json)", (): an
   surveySettings.animationEnabled = true;
 });
 
+test("Check question converter selected item for customized rating subitems (json)", (): any => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester();
+
+  // create subitems from new items (the same type, different json)
+  const item = creator.toolbox.getItemByName("rating") as QuestionToolboxItem;
+  item.clearSubitems();
+  item.addSubitem(<any>{
+    name: "stars-3",
+    title: "3 stars Scale",
+    json: {
+      type: "rating",
+      rateType: "stars",
+      rateCount: 3,
+      rateMin: 0,
+      rateMax: 2,
+    },
+  });
+  item.addSubitem(<any>{
+    name: "stars-5",
+    title: "5 stars Scale",
+    json: {
+      type: "rating",
+      rateType: "stars",
+      title: "5-stars",
+      rateMin: 0,
+      rateMax: 4,
+    },
+  });
+
+  creator.JSON = {
+    elements: [
+      {
+        type: "rating", name: "q1", "rateType": "stars", title: "5-stars",
+        "rateMin": 0,
+        "rateMax": 4,
+      },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1");
+  creator.selectElement(question);
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+  const convertToAction = questionAdorner.actionContainer.getActionById("convertTo");
+  const popup = convertToAction.popupModel;
+  const popupViewModel = new PopupDropdownViewModel(popup); // need for popupModel.onShow
+  popup.show();
+  const list = popup.contentComponentData.model;
+  expect(list.selectedItem.id).toBe("rating");
+
+  const popupSubtype = list.selectedItem.popupModel;
+  const popupViewModelSubtype = new PopupDropdownViewModel(popupSubtype); // need for popupModel.onShow
+  popupSubtype.show();
+  const listSubtype = popupSubtype.contentComponentData.model;
+  expect(listSubtype.selectedItem.id).toBe("stars-5");
+
+  surveySettings.animationEnabled = true;
+});
+
+test("Check question converter - convert to 5 stars", (): any => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester();
+
+  // create subitems from new items (the same type, different json)
+  const item = creator.toolbox.getItemByName("rating") as QuestionToolboxItem;
+  item.clearSubitems();
+  item.addSubitem(<any>{
+    name: "stars-3",
+    title: "3 stars Scale",
+    json: {
+      type: "rating",
+      rateType: "stars",
+      rateCount: 3,
+      rateMin: 0,
+      rateMax: 2,
+    },
+  });
+  item.addSubitem(<any>{
+    name: "stars-5",
+    title: "5 stars Scale",
+    json: {
+      type: "rating",
+      rateType: "stars",
+      rateMin: 0,
+      rateMax: 4,
+    },
+  });
+
+  creator.JSON = {
+    elements: [
+      {
+        type: "rating", name: "q1", "rateType": "stars",
+        "rateMin": 0,
+        "rateMax": 2,
+      },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1");
+  creator.selectElement(question);
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+  const convertToAction = questionAdorner.actionContainer.getActionById("convertTo");
+  const popup = convertToAction.popupModel;
+  const popupViewModel = new PopupDropdownViewModel(popup); // need for popupModel.onShow
+  popup.show();
+  const list = popup.contentComponentData.model;
+  expect(list.selectedItem.id).toBe("rating");
+
+  const popupSubtype = list.selectedItem.popupModel;
+  const popupViewModelSubtype = new PopupDropdownViewModel(popupSubtype); // need for popupModel.onShow
+  popupSubtype.show();
+  const listSubtype = popupSubtype.contentComponentData.model;
+  expect(listSubtype.selectedItem.id).toBe("stars-3");
+
+  const toConvert = listSubtype.actions[2];
+  toConvert.action();
+  const questionConverted2 = creator.survey.getQuestionByName("q1");
+  expect(questionConverted2.rateType).toBe("stars");
+  expect(questionConverted2.rateCount).toBe(5);
+
+  surveySettings.animationEnabled = true;
+});
+
+test("Check question converter - convert to 3 stars", (): any => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester();
+
+  // create subitems from new items (the same type, different json)
+  const item = creator.toolbox.getItemByName("rating") as QuestionToolboxItem;
+  item.clearSubitems();
+  item.addSubitem(<any>{
+    name: "stars-3",
+    title: "3 stars Scale",
+    json: {
+      type: "rating",
+      rateType: "stars",
+      rateCount: 3,
+      rateMin: 0,
+      rateMax: 2,
+    },
+  });
+  item.addSubitem(<any>{
+    name: "stars-5",
+    title: "5 stars Scale",
+    json: {
+      type: "rating",
+      rateType: "stars",
+      rateMin: 0,
+      rateMax: 4,
+    },
+  });
+
+  creator.JSON = {
+    elements: [
+      {
+        type: "rating", name: "q1", "rateType": "stars",
+        "rateCount": 4,
+        "rateMax": 4,
+      },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1");
+  creator.selectElement(question);
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+  const convertToAction = questionAdorner.actionContainer.getActionById("convertTo");
+  const popup = convertToAction.popupModel;
+  const popupViewModel = new PopupDropdownViewModel(popup); // need for popupModel.onShow
+  popup.show();
+  const list = popup.contentComponentData.model;
+  expect(list.selectedItem.id).toBe("rating");
+
+  const popupSubtype = list.selectedItem.popupModel;
+  const popupViewModelSubtype = new PopupDropdownViewModel(popupSubtype); // need for popupModel.onShow
+  popupSubtype.show();
+  const listSubtype = popupSubtype.contentComponentData.model;
+  expect(listSubtype.selectedItem.id).toBe("rating-default");
+
+  const toConvert = listSubtype.actions[1];
+  toConvert.action();
+  const questionConverted2 = creator.survey.getQuestionByName("q1");
+  expect(questionConverted2.rateType).toBe("stars");
+  expect(questionConverted2.rateCount).toBe(3);
+
+  surveySettings.animationEnabled = true;
+});
+
 test("Check question converter with subitems (json)", (): any => {
   surveySettings.animationEnabled = false;
   const creator = new CreatorTester();
@@ -735,6 +958,34 @@ test("Check question converter with subitems (types)", (): any => {
   getQuestionConverterList(creator, "q1").getActionById("boolean").items[2].action();
   expect(creator.survey.getQuestionByName("q1").choices[0].text).toBe("abc");
   expect(creator.survey.getQuestionByName("q1").getType()).toBe("radiogroup");
+
+  surveySettings.animationEnabled = true;
+});
+
+test("Check question converter on subitem search", (): any => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester();
+
+  creator.JSON = {
+    elements: [
+      { type: "text", name: "q1" },
+    ]
+  };
+  const question = creator.survey.getQuestionByName("q1");
+  creator.selectElement(question);
+  const questionAdorner = new QuestionAdornerViewModel(
+    creator,
+    question,
+    <any>undefined
+  );
+
+  const list = getQuestionConverterList(creator, "q1");
+  list.filterString = "Email";
+  const filteredActions = list.renderedActions.filter(item => list.isItemVisible(item));
+  expect(filteredActions).toHaveLength(1);
+  filteredActions[0].action();
+  const questionConverted = creator.survey.getQuestionByName("q1") as QuestionTextModel;
+  expect(questionConverted.inputType).toBe("email");
 
   surveySettings.animationEnabled = true;
 });
@@ -1136,4 +1387,91 @@ test("Check question converter subitems", (): any => {
   expect(subitems.length).toBe(3);
 
   surveySettings.animationEnabled = true;
+});
+
+test("Check question converter subitems", (): any => {
+  surveySettings.animationEnabled = false;
+  const creator = new CreatorTester();
+
+  // create subitems from new items (the same type, different json)
+  const text = creator.toolbox.getItemByName("text") as QuestionToolboxItem;
+  const number = text.getSubitem("number");
+
+  expect(text.needDefaultSubitem).toBeUndefined();
+  QuestionAdornerViewModel.checkForNeedDefaultSubitems(creator.toolbox.items);
+  expect(text.needDefaultSubitem).toBeFalsy();
+
+  text.needDefaultSubitem = true;
+  QuestionAdornerViewModel.checkForNeedDefaultSubitems(creator.toolbox.items);
+  expect(text.needDefaultSubitem).toBeTruthy(); // needDefaultSubitem is not recalculated
+
+  text.removeSubitem(number);
+  QuestionAdornerViewModel.checkForNeedDefaultSubitems(creator.toolbox.items);
+  expect(text.needDefaultSubitem).toBeFalsy(); // needDefaultSubitem is recalculated after removeSubitem
+
+  text.needDefaultSubitem = true;
+  text.addSubitem(number);
+  QuestionAdornerViewModel.checkForNeedDefaultSubitems(creator.toolbox.items);
+  expect(text.needDefaultSubitem).toBeFalsy(); // needDefaultSubitem is recalculated after addSubitem
+
+  text.needDefaultSubitem = true;
+  text.clearSubitems();
+  QuestionAdornerViewModel.checkForNeedDefaultSubitems(creator.toolbox.items);
+  expect(text.needDefaultSubitem).toBeFalsy(); // needDefaultSubitem is recalculated after clearSubitems
+
+  surveySettings.animationEnabled = true;
+});
+test("Test showHiddenTitle functionality", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        type: "paneldynamic",
+        name: "question1",
+        templateElements: [
+          {
+            type: "text",
+            name: "question2"
+          }
+        ],
+        templateQuestionTitleLocation: "left"
+      },
+      {
+        type: "matrixdropdown",
+        name: "question3",
+        columns: [{ name: "col", cellType: "text" }],
+        detailElements: [
+          {
+            type: "paneldynamic",
+            name: "question4",
+            templateElements: [
+              {
+                type: "text",
+                name: "question5"
+              }
+            ],
+            templateQuestionTitleLocation: "left"
+          }
+        ],
+        detailPanelMode: "underRow",
+        rows: ["row1", "row2"]
+      },
+      {
+        type: "text",
+        name: "question6",
+        titleLocation: "left"
+      }
+    ]
+  };
+  const question6 = creator.survey.getQuestionByName("question6") as QuestionTextModel;
+  expect(new QuestionAdornerViewModel(creator, question6, <any>undefined).showHiddenTitle).toBeTruthy();
+  const question1 = creator.survey.getQuestionByName("question1") as QuestionPanelDynamicModel;
+  const question2 = question1.panels[0].getQuestionByName("question2") as QuestionTextModel;
+  expect(new QuestionAdornerViewModel(creator, question2, <any>undefined).showHiddenTitle).toBeTruthy();
+  const question3 = creator.survey.getQuestionByName("question3") as QuestionMatrixDropdownModel;
+  question3.visibleRows[0].showDetailPanel();
+  const panel = question3.visibleRows[0].detailPanel;
+  const dPanel = panel.getQuestionByName("question4") as QuestionPanelDynamicModel;
+  const question5 = dPanel.panels[0].getQuestionByName("question5") as QuestionTextModel;
+  expect(new QuestionAdornerViewModel(creator, question5, <any>undefined).showHiddenTitle).toBeTruthy();
 });

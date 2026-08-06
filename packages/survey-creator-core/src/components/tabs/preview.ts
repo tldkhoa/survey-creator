@@ -1,5 +1,5 @@
 import { SurveySimulatorModel } from "../simulator";
-import { Base, propertyArray, property, PageModel, SurveyModel, Action, IAction, ActionContainer, ComputedUpdater, defaultCss, createDropdownActionModel, surveyLocalization, ITheme } from "survey-core";
+import { Base, propertyArray, property, PageModel, SurveyModel, Action, IAction, ActionContainer, ComputedUpdater, defaultCss, createDropdownActionModel, surveyLocalization, ITheme, LocalizableString } from "survey-core";
 import { SurveyCreatorModel } from "../../creator-base";
 import { editorLocalization, getLocString } from "../../editorLocalization";
 import { notShortCircuitAnd } from "../../utils/utils";
@@ -7,7 +7,6 @@ import { findSuitableTheme, isThemeEmpty } from "./theme-model";
 import { listComponentCss } from "../list-theme";
 
 export class PreviewViewModel extends Base {
-  static tagRegex = /(<([^>]+)>)/ig;
   public enableInvisiblePages: boolean = true;
   private json: any;
   public pages: ActionContainer = new ActionContainer();
@@ -24,7 +23,7 @@ export class PreviewViewModel extends Base {
       target.simulator.survey.showInvisibleElements = val;
     }
   })
-  showInvisibleElements;
+    showInvisibleElements;
   @property({ defaultValue: true }) showPagesInTestSurveyTab;
   @property({
     defaultValue: true, onSet: (value: boolean, target: PreviewViewModel) => {
@@ -52,7 +51,7 @@ export class PreviewViewModel extends Base {
       target.updatePrevNextPageActionState();
     }
   })
-  activePage: PageModel;
+    activePage: PageModel;
   public get activeLanguage(): string {
     return this.getPropertyValue("activeLanguage", this.survey.locale || surveyLocalization.defaultLocale);
   }
@@ -68,9 +67,7 @@ export class PreviewViewModel extends Base {
   public get pageActions(): Array<Action> {
     return this.pages.actions;
   }
-  public get isPageToolbarVisible(): boolean {
-    return this.pages.visibleActions.length > 0 && !this.surveyProvider.isMobileView;
-  }
+  @property({}) isPageToolbarVisible = new ComputedUpdater(() => notShortCircuitAnd(!this.pages.isEmpty, !this.surveyProvider.isMobileView));
 
   constructor(protected surveyProvider: SurveyCreatorModel, private startThemeClasses: any = defaultCss) {
     super();
@@ -111,7 +108,7 @@ export class PreviewViewModel extends Base {
     });
     const hasSurveyBefore = !!this.simulator.survey;
     this.simulator.survey = newSurvey;
-    if (this.onSurveyCreatedCallback) this.onSurveyCreatedCallback(this.survey);
+    if (this.onSurveyCreatedCallback)this.onSurveyCreatedCallback(this.survey);
     this.survey.onComplete.add((sender: SurveyModel) => {
       this.isRunning = false;
     });
@@ -176,12 +173,18 @@ export class PreviewViewModel extends Base {
   private getCurrentPageItem(): IAction {
     return this.pageListItems[this.survey.pages.indexOf(this.survey.activePage)];
   }
-  private getSelectPageTitle(): string {
-    return (this.activePage && this.getPageTitle(this.activePage, "preview-tab:selected-page", "survey-tester-selected")) || getLocString("ts.selectPage");
+  private updateSelectedPageTitle(): void {
+    const action = this.selectPageAction;
+    if (action && this.activePage) {
+      action.locTitle.setJson(this.activePage.locTitle.getJson());
+      action.locTitle.strChanged();
+    }
   }
-  private getPageTitle(page: PageModel, area = "preview-tab:page-list", reason = "survey-tester") {
-    const pageTitle = page.title.replace(PreviewViewModel.tagRegex, "");
-    let title = this.surveyProvider.getObjectDisplayName(page, area, reason, pageTitle);
+  private getSelectPageTitle(text: string): string {
+    return (this.activePage && this.getPageTitle(text, this.activePage, "preview-tab:selected-page", "survey-tester-selected")) || getLocString("ts.selectPage");
+  }
+  private getPageTitle(text: string, page: PageModel, area = "preview-tab:page-list", reason = "survey-tester") {
+    let title = this.surveyProvider.getObjectDisplayName(page, area, reason, text);
     if (title === page.name && title.indexOf("page") === 0) {
       const index: number = this.survey.pages.indexOf(page);
       return editorLocalization.getString("ed.pageTypeName") + " " + (index + 1);
@@ -192,10 +195,15 @@ export class PreviewViewModel extends Base {
     const pages: Array<IAction> = [];
     for (let i: number = 0; i < this.survey.pages.length; i++) {
       const page: PageModel = this.survey.pages[i];
+      const locTitle = new LocalizableString(page, true);
+      locTitle.setJson(page.locTitle.getJson());
+      locTitle.onGetTextCallback = (text: string): string => {
+        return this.getPageTitle(text, page);
+      };
       const pageItem: IAction = {
         id: page.name,
         data: page,
-        title: this.getPageTitle(page),
+        locTitle: locTitle,
         enabled: (this.enableInvisiblePages && this.showInvisibleElements) || page.isVisible,
         visible: true
       };
@@ -259,11 +267,14 @@ export class PreviewViewModel extends Base {
       this.prevPageAction.action = () => setNearPage(false);
       pageActions.push(this.prevPageAction);
     }
-
+    const activePageLocTitle = new LocalizableString(this.survey, true);
+    activePageLocTitle.onGetTextCallback = (text: string): string => {
+      return this.getSelectPageTitle(text);
+    };
     this.selectPageAction = createDropdownActionModel({
       id: "pageSelector",
       css: "svc-page-selector",
-      title: this.getSelectPageTitle(),
+      locTitle: activePageLocTitle,
       visible: this.isRunning && this.pageListItems.length > 1 && this.showPagesInTestSurveyTab
     }, {
       items: this.pageListItems,
@@ -283,7 +294,8 @@ export class PreviewViewModel extends Base {
       cssClasses: listComponentCss,
       verticalPosition: "top",
       horizontalPosition: "center"
-    });
+    }, this.surveyProvider);
+    this.updateSelectedPageTitle();
     pageActions.push(this.selectPageAction);
     this.selectPageAction.visible = <any>new ComputedUpdater<boolean>(() => {
       return this.isSurveyRunning();
@@ -338,7 +350,7 @@ export class PreviewViewModel extends Base {
 
     if (name === "activePage") {
       this.updatePrevNextPageActionState();
-      this.selectPageAction.title = this.getSelectPageTitle();
+      this.updateSelectedPageTitle();
     }
     if (name === "isRunning" || name === "pageListItems" || name === "showPagesInTestSurveyTab") {
       this.selectPageAction.popupModel.contentComponentData.model.items = this.pageListItems;

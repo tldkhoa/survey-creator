@@ -19,11 +19,12 @@ export class SidebarModel extends Base {
 
   @propertyArray() pages: Array<SidebarPageModel>;
   @property({ defaultValue: true }) _visible: boolean;
-  @property({ defaultValue: true }) renderedIsVisible: boolean
+  @property({ defaultValue: true }) renderedIsVisible: boolean;
   @property({ defaultValue: false }) collapsedManually: boolean;
   @property({ defaultValue: false }) expandedManually: boolean;
   @property() hasVisiblePages: boolean;
   @property({ defaultValue: false }) flyoutMode: boolean;
+  @property({ defaultValue: false }) narrowMode: boolean;
   @property() hideSideBarVisibilityControlActions: boolean;
 
   @property() sideAreaComponentName: string;
@@ -34,6 +35,7 @@ export class SidebarModel extends Base {
     return new CssClassBuilder()
       .append("svc-side-bar")
       .append("svc-side-bar--flyout", this.flyoutPanelMode)
+      .append("svc-side-bar--narrow", this.narrowMode)
       .append("svc-side-bar--mobile", this.creator.isMobileView)
       .append("svc-side-bar--side-area", !!this.sideAreaComponentName)
       .toString();
@@ -113,7 +115,12 @@ export class SidebarModel extends Base {
   public getPageById(id: string) {
     return this.pages.filter(page => page.id === id)[0];
   }
-
+  public locStrsChanged(): void {
+    super.locStrsChanged();
+    if (this._activePage) {
+      this.header.title = this._activePage.caption;
+    }
+  }
   private createActions() {
     this._collapseAction = new Action({
       id: "svd-grid-hide",
@@ -132,8 +139,7 @@ export class SidebarModel extends Base {
         if (!this.flyoutMode) {
           this.collapsedManually = true;
           this.expandedManually = false;
-        }
-        else {
+        } else {
           this.creator.focusElement(this.creator.selectedElement, true);
         }
       }
@@ -146,6 +152,7 @@ export class SidebarModel extends Base {
         iconSize: "auto",
         css: "svd-grid-expand",
         needSeparator: true,
+        visibleIndex: 1000,
         action: () => {
           this.expandSidebar();
           if (!this.flyoutMode) {
@@ -155,7 +162,7 @@ export class SidebarModel extends Base {
         },
         locTitleName: "ed.showPanel",
         visible: <any>new ComputedUpdater<boolean>(() => {
-          return notShortCircuitAnd(this.hasVisiblePages, !this.visible, !this.hideSideBarVisibilityControlActions);
+          return notShortCircuitAnd(!this.creator.showOneCategoryInPropertyGrid, this.hasVisiblePages, !this.visible, !this.hideSideBarVisibilityControlActions);
         }),
         showTitle: false
       });
@@ -198,7 +205,7 @@ export class SidebarModel extends Base {
     if (this._activePage) {
       this.header.title = this._activePage.caption;
       this._activePage.visible = true;
-      if(!!this._activePage.activateCallback) {
+      if (!!this._activePage.activateCallback) {
         this._activePage.activateCallback();
       }
     }

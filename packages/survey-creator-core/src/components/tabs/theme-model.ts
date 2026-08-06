@@ -7,7 +7,7 @@ import { DefaultFonts, fontsettingsFromCssVariable, fontsettingsToCssVariable } 
 import { backgroundCornerRadiusFromCssVariable, backgroundCornerRadiusToCssVariable } from "./theme-custom-questions/background-corner-radius";
 import { createBoxShadowReset, trimBoxShadowValue } from "./theme-custom-questions/shadow-effects";
 import { HeaderModel } from "./header-model";
-import { registerTheme, ThemesHash, sortDefaultThemes } from "../../utils/themes";
+import { registerConfig, ConfigsHash, sortDefaultConfigs } from "../../utils/configs";
 import { assign, roundTo2Decimals } from "../../utils/utils";
 import { ColorCalculator, ingectAlpha, parseColor } from "../../utils/color-utils";
 import { UndoRedoManager } from "../../plugins/undo-redo/undo-redo-manager";
@@ -16,9 +16,9 @@ import { SurveyCreatorModel } from "../../creator-base";
 
 export * from "./header-model";
 
-export function registerSurveyTheme(...themes: Array<ThemesHash<ITheme> | ITheme>) {
+export function registerSurveyTheme(...themes: Array<ConfigsHash<ITheme> | ITheme>) {
   const importedThemeNames = [];
-  registerTheme((theme: ITheme) => {
+  registerConfig((theme: ITheme) => {
     const creatorThemeVariables = {};
     const creatorTheme = {};
     assign(creatorThemeVariables, theme.cssVariables);
@@ -27,7 +27,7 @@ export function registerSurveyTheme(...themes: Array<ThemesHash<ITheme> | ITheme
     Themes[creatorThemeName] = creatorTheme;
     importedThemeNames.push(theme.themeName);
   }, ...themes);
-  sortDefaultThemes(defaultThemesOrder, importedThemeNames, PredefinedThemes);
+  sortDefaultConfigs(defaultThemesOrder, importedThemeNames, PredefinedThemes);
 }
 
 export function getThemeFullName(theme: ITheme) {
@@ -380,8 +380,7 @@ export class ThemeModel extends Base implements ITheme {
 
       this.initializeColorCalculator(effectiveTheme.cssVariables);
       this.fromJSON(effectiveTheme);
-    }
-    finally {
+    } finally {
       this.blockThemeChangedNotifications -= 1;
     }
   }
@@ -523,7 +522,7 @@ export class ThemeModel extends Base implements ITheme {
       this.scale = !!this["--sjs-base-unit"] ? roundTo2Decimals(parseFloat(this["--sjs-base-unit"]) * 100 / 8) : undefined;
       this.fontSize = !!this["--sjs-font-size"] ? roundTo2Decimals(parseFloat(this["--sjs-font-size"]) * 100 / 16) : undefined;
       this.cornerRadius = this["--sjs-corner-radius"] ? roundTo2Decimals(parseFloat(this["--sjs-corner-radius"])) : undefined;
-      if (!!json["backgroundOpacity"]) this.backgroundOpacity = json["backgroundOpacity"] * 100;
+      if (!!json["backgroundOpacity"])this.backgroundOpacity = json["backgroundOpacity"] * 100;
 
       this["questionPanel"] = backgroundCornerRadiusFromCssVariable(this.getPropertyByName("questionPanel"), json.cssVariables, "--sjs-general-backcolor", "--sjs-general-backcolor-dark", this.cornerRadius);
       this["editorPanel"] = backgroundCornerRadiusFromCssVariable(this.getPropertyByName("editorPanel"), json.cssVariables, "--sjs-general-backcolor-dim-light", "--sjs-general-backcolor-dim-dark", this.cornerRadius);

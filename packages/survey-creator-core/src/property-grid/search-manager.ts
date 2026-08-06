@@ -2,6 +2,7 @@ import { Action, ComputedUpdater, IElement, Question, SurveyModel, property, set
 import { getLocString } from "../editorLocalization";
 import { scrollElementIntoView } from "../utils/creator-utils";
 import { SearchManager } from "../components/search-manager";
+import { DomDocumentHelper } from "survey-core";
 export class SearchManagerPropertyGrid extends SearchManager {
   private highlightedEditorClass = " spg-question--highlighted";
 
@@ -38,7 +39,7 @@ export class SearchManagerPropertyGrid extends SearchManager {
       const newPanelExpanded = this.lastCollapsedElement != lastCollapsedElement;
       setTimeout(() => {
         const elementId = this.currentMatch?.id;
-        scrollElementIntoView(elementId);
+        scrollElementIntoView(elementId, this.survey.rootElement);
       }, newPanelExpanded ? 400 : 10);
     }
     this.updatedMatchCounterText(index);
@@ -67,7 +68,7 @@ export class SearchManagerPropertyGrid extends SearchManager {
     const normalize = settings.comparator.normalizeTextCallback;
     let newValueInLow = normalize(newFilter, "search");
     newValueInLow = newValueInLow.toLocaleLowerCase().trim();
-    const visibleQuestions = this.survey.getAllQuestions().filter(q => q.isVisible);
+    const visibleQuestions = this.survey.getAllQuestions().filter(q => q.isVisibleInSurvey);
     return visibleQuestions.filter(q => {
       let srcString = q.name + "|" + q.title + "|" + q.description;
       if (!!srcString) {

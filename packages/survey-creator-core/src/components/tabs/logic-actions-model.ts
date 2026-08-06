@@ -12,7 +12,7 @@ export class LogicActionModelBase {
 
   static createActionModel(panel: PanelModel, logicAction: SurveyLogicAction, logicType: SurveyLogicType, selectorElementsHash): LogicActionModelBase {
     if (!!logicType && logicType.hasSelectorChoices) {
-      if(logicType.name.indexOf("_setValue") > -1)
+      if (logicType.name.indexOf("_setValue") > -1)
         return new LogicActionSetValueModel(panel, logicAction, logicType, selectorElementsHash);
       return new LogicActionModel(panel, logicAction, logicType, selectorElementsHash);
     } else {
@@ -41,13 +41,24 @@ export class LogicActionModelBase {
       question.value = !!action && action.logicType == this.logicType ? action.elementName : undefined;
     }
   }
+  protected getDPQuestion(): Question {
+    return <Question>this.panel.survey.getQuestionByName("panel");
+  }
+  protected updateParentQuestions(): void {
+    const dp = this.getDPQuestion();
+    this.panel.questions.forEach(q => {
+      if (!q.parentQuestion) {
+        q.setParentQuestion(dp);
+      }
+    });
+  }
 }
 
 export class LogicActionModel extends LogicActionModelBase {
   private getSelectorOptionsText(logicType: SurveyLogicType): string {
     const elementType = logicType.baseClass;
-    const optionsCaptionName = elementType == "page" ? "pe.conditionSelectPage" : (elementType == "panel" ? "pe.conditionSelectPanel" : "pe.conditionSelectQuestion");
-    return editorLocalization.getString(optionsCaptionName);
+    const placeholderName = elementType == "page" ? "pe.conditionSelectPage" : (elementType == "panel" ? "pe.conditionSelectPanel" : "pe.conditionSelectQuestion");
+    return editorLocalization.getString(placeholderName);
   }
   protected getElementBySelectorName(panel: PanelModel): Base {
     const value = panel.getQuestionByName("elementSelector").value;
@@ -61,7 +72,7 @@ export class LogicActionModel extends LogicActionModelBase {
   public updateCurrentLogicAction(survey: SurveyModel): boolean {
     const selectedElement = this.getElementBySelectorName(this.panel);
     const createNewAction = !this.initialLogicAction || this.initialLogicAction.logicType != this.logicType || (!!selectedElement && this.initialLogicAction.element != selectedElement);
-    if (!createNewAction) { return false; }
+    if (!createNewAction) return false;
     this.currentLogicAction = new SurveyLogicAction(this.logicType, selectedElement, survey);
     return true;
   }
@@ -75,7 +86,7 @@ export class LogicActionModel extends LogicActionModelBase {
     question.visible = true;
     question.choices = choices;
     question.allowClear = false;
-    question.optionsCaption = this.getSelectorOptionsText(this.logicType);
+    question.placeholder = this.getSelectorOptionsText(this.logicType);
     this.setInitialElementValue(question, this.initialLogicAction, selectedElement);
   }
   public getSelectedElement(): string {
@@ -93,13 +104,21 @@ export class LogicActionSetValueModel extends LogicActionModel {
   }
   public afterUpdateInitialLogicAction(): void {
     const selectedElement = this.getElementBySelectorName(this.panel);
-    if(!!selectedElement) {
+    if (!!selectedElement) {
       (<any>selectedElement).setValueExpression = this.panel.getQuestionByName("setValueExpression").value;
     }
   }
+  public updateCurrentLogicAction(survey: SurveyModel): boolean {
+    const selectedElement = this.getElementBySelectorName(this.panel);
+    if (selectedElement && !!(<any>selectedElement).setValueExpression) {
+      this.afterUpdateInitialLogicAction();
+      return false;
+    }
+    return super.updateCurrentLogicAction(survey);
+  }
   private setValueExpressionValue(): void {
     const selectedElement = this.getElementBySelectorName(this.panel);
-    if(!!selectedElement) {
+    if (!!selectedElement) {
       this.getValueIfQuestion().value = (<any>selectedElement).setValueExpression;
     }
   }
@@ -121,26 +140,25 @@ export class LogicActionTriggerModel extends LogicActionModelBase {
     const oldQuestion = !!name ? panel.getQuestionByName(name) : null;
     if (!oldQuestion) return;
     const triggerEditorPanel = <PanelModel>panel.getElementByName("triggerEditorPanel");
-
     const tempPanel = Serializer.createClass("panel");
     const propGenerator = new PropertyJSONGenerator(obj, options);
     propGenerator.setupObjPanel(tempPanel, true, "logic");
     let newQuestion = tempPanel.getQuestionByName(name);
     if (!!newQuestion) {
-      if(!Helpers.isTwoValueEquals(newQuestion.toJSON(), oldQuestion.toJSON())) {
+      if (!Helpers.isTwoValueEquals(newQuestion.toJSON(), oldQuestion.toJSON())) {
         let index = triggerEditorPanel.elements.indexOf(oldQuestion);
         triggerEditorPanel.blockAnimations();
         triggerEditorPanel.addElement(newQuestion, index);
         oldQuestion.delete();
         triggerEditorPanel.releaseAnimations();
-      }
-      else {
+      } else {
         newQuestion = oldQuestion;
       }
       if (newQuestion.name === "setValue") {
         this.updateSetValueQuestion(newQuestion);
       }
     }
+    this.updateParentQuestions();
     this.updateVisibilityPanel(triggerEditorPanel);
     tempPanel.dispose();
   }
@@ -188,14 +206,14 @@ export class LogicActionTriggerModel extends LogicActionModelBase {
     }
   }
   public onPanelQuestionValueChanged(panel: PanelModel, qName: string): void {
-    if(this.panelObj) {
+    if (this.panelObj) {
       const prop = Serializer.findProperty(this.panelObj.getType(), qName);
       const depProps = prop?.getDependedProperties();
-      if(Array.isArray(depProps) && depProps.length > 0) {
+      if (Array.isArray(depProps) && depProps.length > 0) {
         depProps.forEach(dp => {
           const dQ = panel.getQuestionByName(dp);
           const dProp = Serializer.findProperty(this.panelObj.getType(), dp);
-          if(!!dQ && !!dProp) {
+          if (!!dQ && !!dProp) {
             PropertyGridEditorCollection.onMasterValueChanged(this.panelObj, dProp, dQ);
           }
         });
@@ -232,12 +250,12 @@ export class LogicActionTriggerModel extends LogicActionModelBase {
       const propsToDelete = [];
       const propsToSet = [];
       destKeys.forEach(key => {
-        if(srcKeys.indexOf(key) < 0) {
+        if (srcKeys.indexOf(key) < 0) {
           propsToDelete.push(key);
         }
       });
       srcKeys.forEach(key => {
-        if(!Helpers.isTwoValueEquals(srcJson[key], destJson[key])) {
+        if (!Helpers.isTwoValueEquals(srcJson[key], destJson[key])) {
           propsToSet.push(key);
         }
       });
@@ -257,7 +275,7 @@ export class LogicActionTriggerModel extends LogicActionModelBase {
     if (!!this.logicType && this.logicType.dependedOnPropertyName === propertyName) {
       this.recreateQuestion(this.panel, this.panelObj, this.logicType.dynamicPropertyName, options);
     }
-    this.panel.runCondition(survey.getAllValues(), { survey: survey });
+    this.panel.runCondition({ survey: survey });
   }
 
   public setPanelObj(obj: Base): void {
@@ -311,11 +329,15 @@ export class LogicActionTriggerModel extends LogicActionModelBase {
     }
 
     triggerEditorPanel.getElementByName(this.logicType.propertyName).visible = false;
-    this.updateVisibilityPanel(triggerQuestionsPanel);
-    this.updatePanelQuestionsValue(triggerQuestionsPanel);
-    this.updateVisibilityPanel(triggerEditorPanel);
-    this.updatePanelQuestionsValue(triggerEditorPanel);
-
+    [triggerQuestionsPanel, triggerEditorPanel].forEach(panel => {
+      this.updateVisibilityPanel(panel);
+      this.updatePanelQuestionsValue(panel);
+    });
+    this.updateParentQuestions();
+    const setValueQ = triggerEditorPanel.getQuestionByName("setValue");
+    if (!!setValueQ) {
+      this.updateSetValueQuestion(setValueQ);
+    }
     const questions = this.getQuestions();
     if (!!questions && !!selectedElement) {
       questions.forEach(question => {

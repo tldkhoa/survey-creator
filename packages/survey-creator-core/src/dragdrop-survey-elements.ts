@@ -1,9 +1,10 @@
-import { DragDropAllowEvent, DragDropCore, getIconNameFromProxy, IElement, IPanel, IShortcutText, ISurveyElement, JsonObject, PageModel, PanelModel, PanelModelBase, QuestionPanelDynamicModel, QuestionRowModel, Serializer, SurveyElement, SurveyModel } from "survey-core";
+import { DragDropAllowEvent, DragDropCore, EventBase, getIconNameFromProxy, IElement, IPanel, ISurveyElement, JsonObject, PageModel, PanelModelBase, QuestionRowModel, Serializer, SurveyElement, SurveyModel } from "survey-core";
 import { settings } from "./creator-settings";
 import { IQuestionToolboxItem } from "./toolbox";
 import { SurveyHelper } from "./survey-helper";
 import { SurveyElementAdornerBase } from "./components/survey-element-adorner-base";
 import { DropIndicatorPosition, ElType } from "./drag-drop-enums";
+import { DomDocumentHelper } from "survey-core";
 
 export function calculateIsEdge(dropTargetNode: HTMLElement, clientY: number) {
   const rect = dropTargetNode.getBoundingClientRect();
@@ -37,16 +38,13 @@ export function calculateDragOverLocation(clientX: number, clientY: number, rect
   if (dy >= tg * dx) {
     if (dy >= - tg * dx + rect.height) {
       return DropIndicatorPosition.Bottom;
-    }
-    else {
+    } else {
       return DropIndicatorPosition.Left;
     }
-  }
-  else {
+  } else {
     if (dy >= - tg * dx + rect.height) {
       return DropIndicatorPosition.Right;
-    }
-    else {
+    } else {
       return DropIndicatorPosition.Top;
     }
   }
@@ -83,11 +81,11 @@ export class DragDropSurveyElements extends DragDropCore<any> {
   }
   protected isDraggedElementSelected: boolean = false;
   public onGetMaxNestedPanels: () => number;
+  public onGetMaxPanelNestingLevel: () => number;
   public onDragOverLocationCalculating: (options: any) => void;
   public get maxNestedPanels(): number { return this.onGetMaxNestedPanels ? this.onGetMaxNestedPanels() : -1; }
-
-  // private isRight: boolean;
-  // protected prevIsRight: boolean;
+  public get maxPanelNestingLevel(): number { return this.onGetMaxPanelNestingLevel ? this.onGetMaxPanelNestingLevel() : -1; }
+  public isAllowedToAdd: (elementType: string, container: SurveyElement) => boolean = (elementType: string, container: SurveyElement): boolean => true;
 
   public startDragToolboxItem(
     event: PointerEvent,
@@ -98,6 +96,9 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     draggedElement.toolboxItemTitle = toolboxItemModel.title;
     draggedElement.toolboxItemIconName = toolboxItemModel.iconName;
     this.startDrag(event, draggedElement);
+  }
+  public get isDraggingExistingElement(): boolean {
+    return !!this.draggedElement && this.isDraggedElementSelected;
   }
 
   public startDragSurveyElement(
@@ -115,9 +116,9 @@ export class DragDropSurveyElements extends DragDropCore<any> {
   }
 
   protected createDraggedElementShortcut(text: string, draggedElementNode?: HTMLElement, event?: PointerEvent): HTMLElement {
-    const draggedElementShortcut = document.createElement("div");
+    const draggedElementShortcut = DomDocumentHelper.createElement("div");
     draggedElementShortcut.style.display = "flex";
-    const textSpan = document.createElement("span");
+    const textSpan = DomDocumentHelper.createElement("span");
 
     textSpan.className = "svc-dragged-element-shortcut__text";
     textSpan.innerText = text;
@@ -130,7 +131,7 @@ export class DragDropSurveyElements extends DragDropCore<any> {
   }
 
   protected createDraggedElementIcon(): HTMLElement {
-    const span = document.createElement("span");
+    const span = DomDocumentHelper.createElement("span");
     span.className = "svc-dragged-element-shortcut__icon";
 
     const iconName = getIconNameFromProxy(this.draggedElement.toolboxItemIconName);
@@ -162,10 +163,6 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     var newElement = Serializer.createClass(json["type"]);
     new JsonObject().toObject(json, newElement);
     return newElement;
-  }
-
-  private isPanelDynamic(element: ISurveyElement) {
-    return element instanceof QuestionPanelDynamicModel;
   }
 
   protected findDropTargetNodeByDragOverNode(dragOverNode: HTMLElement): HTMLElement {
@@ -221,15 +218,6 @@ export class DragDropSurveyElements extends DragDropCore<any> {
         dragOverElement = question;
       }
     });
-
-    // drop to matrix detail panel
-    if ((dropTarget.getType() === "matrixdropdown" || dropTarget.getType() === "matrixdynamic") && (<any>dropTarget).detailPanelMode !== "none" && this.insideElement) {
-      dropTarget = (<any>dropTarget).detailPanel;
-    }
-
-    // drop to question
-
-    //question inside paneldymanic
     if (!dropTarget.page) {
       const nearestDropTargetPageElement = dropTargetNode.parentElement.closest<HTMLElement>("[data-sv-drop-target-page]");
       dataAttributeValue = nearestDropTargetPageElement.dataset.svDropTargetPage;
@@ -248,17 +236,26 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     if (!dropTarget) return false;
     if (dropTarget === this.draggedElement) return false;
 
-    if (this.draggedElement.getType() === "paneldynamic" && dropTarget === this.draggedElement.template) {
+    const draggedPanel = this.draggedElement.getPanelInDesignMode();
+    if (dropTarget === draggedPanel) return false;
+    let container = !dropTarget.isPage && dragOverLocation === DropIndicatorPosition.Inside ? dropTarget : dropTarget.parent;
+    if (container && !container.isInteractiveDesignElement) {
+      container = container.parent || container.parentQuestion;
+    }
+    if (!this.isAllowedToAdd(this.draggedElement && this.draggedElement.getType && this.draggedElement.getType(), container || dropTarget)) {
       return false;
     }
-    if (this.maxNestedPanels >= 0 && this.draggedElement.isPanel) {
-      const pnl: any = <PanelModel>this.draggedElement;
-      if (pnl.deepNested === undefined) {
-        pnl.deepNested = this.getMaximumNestedPanelCount(pnl, 0);
+    if (!!draggedPanel) {
+      const childPanelsMaxNesting = SurveyHelper.getMaximumNestedPanelDepth(draggedPanel, 0);
+      if (this.maxPanelNestingLevel >= 0) {
+        let len = SurveyHelper.getElementParentContainers(dropTarget, false).length;
+        if (dragOverLocation === DropIndicatorPosition.Inside && !!dropTarget.getPanelInDesignMode()) len++;
+        if (this.maxPanelNestingLevel < len + childPanelsMaxNesting) return false;
+      } else if (this.maxNestedPanels >= 0 && this.draggedElement.isPanel) {
+        let len = SurveyHelper.getElementDeepLength(dropTarget);
+        if (dragOverLocation !== DropIndicatorPosition.Inside && dropTarget.isPanel) len--;
+        if (this.maxNestedPanels < len + childPanelsMaxNesting) return false;
       }
-      let len = SurveyHelper.getElementDeepLength(dropTarget);
-      if (dragOverLocation !== DropIndicatorPosition.Inside && dropTarget.isPanel) len--;
-      if (this.maxNestedPanels < len + pnl.deepNested) return false;
     }
 
     if (
@@ -270,23 +267,11 @@ export class DragDropSurveyElements extends DragDropCore<any> {
 
     return true;
   }
-  private getMaximumNestedPanelCount(panel: PanelModel, deep: number): number {
-    let max = deep;
-    panel.elements.forEach(el => {
-      if (el.isPanel) {
-        const pDeep = this.getMaximumNestedPanelCount(<PanelModel>el, deep + 1);
-        if (pDeep > max) {
-          max = pDeep;
-        }
-      }
-    });
-    return max;
-  }
 
   protected doBanDropHere = () => {
     this.removeDragOverMarker(this.dragOverIndicatorElement);
     this.removeDragOverMarker(this.dropTarget);
-  }
+  };
 
   private shouldRestricDragQuestionBetweenPages(dropTarget: any): boolean {
     const oldPage = (<any>this.draggedElement)["page"];
@@ -300,15 +285,21 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     const selector = this.dropTargetDataAttributeName;
 
     let result = parent;
-    while (!!parent) {
+    while(!!parent) {
       result = parent;
       parent = parent.querySelector(selector);
     }
 
     return <HTMLElement>result;
   }
+
+  /**
+   * An event that is raised when users drag and drop survey elements while designing the survey in [Survey Creator](https://surveyjs.io/survey-creator/documentation/overview). Use this event to control drag and drop operations.
+   */
+  public onDragDropAllow: EventBase<DragDropCore<any>, DragDropAllowEvent> = new EventBase<DragDropCore<any>, DragDropAllowEvent>();
+
   private isAllowDragOver(dropTarget: ISurveyElement, dragOverLocation: DropIndicatorPosition): boolean {
-    if (!this.survey || this.survey.onDragDropAllow.isEmpty) return true;
+    if (this.onDragDropAllow.isEmpty) return true;
     const allowOptions: DragDropAllowEvent = {
       allow: true,
       parent: this.parentElement,
@@ -327,7 +318,7 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     if (dragOverLocation === DropIndicatorPosition.Top || dragOverLocation === DropIndicatorPosition.Left) {
       allowOptions.insertBefore = <IElement>dropTarget;
     }
-    this.survey.onDragDropAllow.fire(this.survey, allowOptions);
+    this.onDragDropAllow.fire(this, allowOptions);
     if (!allowOptions.allowDropNextToAnother) {
       if (dragOverLocation === DropIndicatorPosition.Left) {
         this.dragOverLocation = DropIndicatorPosition.Top;
@@ -381,8 +372,8 @@ export class DragDropSurveyElements extends DragDropCore<any> {
         }
       }
     }
-    if (this.dragOverIndicatorElement != oldDragOverIndicatorElement) this.removeDragOverMarker(oldDragOverIndicatorElement);
-    if (this.dropTarget != oldDropTarget) this.removeDragOverMarker(oldDropTarget);
+    if (this.dragOverIndicatorElement != oldDragOverIndicatorElement)this.removeDragOverMarker(oldDragOverIndicatorElement);
+    if (this.dropTarget != oldDropTarget)this.removeDragOverMarker(oldDropTarget);
   }
   private dragDropFindRow(findElement: ISurveyElement, panel: PanelModelBase): QuestionRowModel {
     if (!findElement || findElement.isPage) return null;
@@ -392,16 +383,18 @@ export class DragDropSurveyElements extends DragDropCore<any> {
       if (rows[i].elements.indexOf(element) > -1) return rows[i];
     }
     for (var i = 0; i < panel.elements.length; i++) {
-      var pnl = panel.elements[i].getPanel();
-      if (!pnl) continue;
-      var row = this.dragDropFindRow(element, <PanelModelBase>pnl);
-      if (!!row) return row;
+      var pnls = panel.elements[i].getPanels();
+      if (Array.isArray(pnls)) {
+        for (var j = 0; j < pnls.length; j++) {
+          var row = this.dragDropFindRow(element, <PanelModelBase>pnls[j]);
+          if (!!row) return row;
+        }
+      }
     }
     return null;
-
   }
   private isSameElement(target: ISurveyElement): boolean {
-    while (!!target) {
+    while(!!target) {
       if (target === this.draggedElement) return true;
       target = target.parent;
     }
@@ -418,13 +411,6 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     return result;
   }
 
-  private getDragDropElementType(element: any) {
-    if (element.isPage) return ElType.Page;
-    if (element.isPanel) return ElType.Panel;
-    if (element instanceof QuestionPanelDynamicModel) return ElType.DynamicPanel;
-    return ElType.Question;
-  }
-
   public dragOver(event: PointerEvent): void {
     const dropTargetNode = this.findDropTargetNodeFromPoint(
       event.clientX,
@@ -436,7 +422,8 @@ export class DragDropSurveyElements extends DragDropCore<any> {
       return;
     }
 
-    if (document && document.elementsFromPoint && this.isDragInsideItself(<Array<HTMLElement>>document.elementsFromPoint(event.clientX, event.clientY))) {
+    const _document = DomDocumentHelper.getDocument();
+    if (_document && _document.elementsFromPoint && this.isDragInsideItself(<Array<HTMLElement>>_document.elementsFromPoint(event.clientX, event.clientY))) {
       this.banDropHere();
       return null;
     }
@@ -453,7 +440,9 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     const calcDirection = !settings.dragDrop.allowDragToTheSameLine || (!!this.draggedElement && this.draggedElement.isPage) ? "top-bottom" : null;
     let dragOverLocation = calculateDragOverLocation(event.clientX, event.clientY, dropTargetRect, calcDirection);
 
-    if (!this.draggedElement.isPage && dropTarget && ((dropTarget.isPanel || dropTarget.isPage) && dropTarget.elements.length === 0 || this.isPanelDynamic(dropTarget) && dropTarget.template.elements.length == 0)) {
+    const dropPanel = dropTarget.getPanelInDesignMode();
+    const elPanels = dropPanel || (dropTarget.isPage ? dropTarget : undefined);
+    if (!this.draggedElement.isPage && dropTarget && !!elPanels && elPanels.elements.length === 0) {
       if (dropTarget.isPage || this.insideElement) {
         dragOverLocation = DropIndicatorPosition.Inside;
       }
@@ -463,38 +452,13 @@ export class DragDropSurveyElements extends DragDropCore<any> {
       dragOverLocation = DropIndicatorPosition.Inside;
     }
 
-    if ((dropTarget.isPanel || this.isPanelDynamic(dropTarget)) && this.insideElement && dropTargetAdorner.collapsed) {
+    if (!!dropPanel && this.insideElement && dropTargetAdorner.collapsed) {
       dragOverLocation = DropIndicatorPosition.Inside;
     }
 
     if (!this.draggedElement.isPage && dropTarget.isPage && dropTarget.elements.length !== 0 && !dropTargetAdorner.collapsed) {
       dragOverLocation = null;
     }
-
-    // const dropTargetType = this.getDragDropElementType(dropTarget);
-    // const draggedElementType = this.getDragDropElementType(this.draggedElement);
-    // switch (dropTargetType) {
-    //   case ElType.Page: {
-    //     console.log("dropTargetType", dropTargetType);
-    //     break;
-    //   }
-    //   case ElType.Panel: {
-    //     console.log("dropTargetType", dropTargetType);
-    //     break;
-    //   }
-    //   case ElType.DynamicPanel: {
-    //     console.log("dropTargetType", dropTargetType);
-    //     break;
-    //   }
-    //   case ElType.Question: {
-    //     console.log("dropTargetType", dropTargetType);
-    //     break;
-    //   }
-    //   // case ElType.EmptySurvey: {
-    //   //   console.log("dropTargetType", dropTargetType);
-    //   //   break;
-    //   // }
-    // }
 
     const options = {
       survey: this.survey,
@@ -569,7 +533,7 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     }
 
     const convertLocation = () => {
-      switch (this.dragOverLocation) {
+      switch(this.dragOverLocation) {
         case "top": return "top";
         case "bottom": return "bottom";
         case "right": return "right";
@@ -579,22 +543,26 @@ export class DragDropSurveyElements extends DragDropCore<any> {
     };
 
     const srcContainer = src.parent || src.page;
+    let movingSurvey: SurveyModel = null;
     if (!!srcContainer) {
-      (page.survey as SurveyModel).startMovingQuestion();
+      movingSurvey = page.survey as SurveyModel;
+      movingSurvey?.startMovingQuestion();
       srcContainer.removeElement(src);
     }
     let dest = this.dragOverIndicatorElement?.isPanel ? this.dragOverIndicatorElement : this.dropTarget;
 
     if (this.dragOverLocation === DropIndicatorPosition.Inside) {
-      if (this.isPanelDynamic(dest)) dest = dest.template;
+      dest = dest.getPanelInDesignMode() || dest;
       (<PanelModelBase>dest).insertElement(src);
     } else {
       const destParent = dest.parent || dest.page;
       if (destParent) (<PanelModelBase>destParent).insertElement(src, dest, convertLocation());
     }
-    (page.survey as SurveyModel).stopMovingQuestion();
+    if (!!movingSurvey) {
+      movingSurvey.stopMovingQuestion();
+    }
     return dragged;
-  }
+  };
 
   private removeDragOverMarker(dropTarget: SurveyElement): void {
     if (dropTarget) {
@@ -607,6 +575,7 @@ export class DragDropSurveyElements extends DragDropCore<any> {
 
   public clear(): void {
     this.insideElement = null;
+    this.isDraggedElementSelected = false;
     this.removeDragOverMarker(this.prevDropTarget);
     this.removeDragOverMarker(this.dropTarget);
     this.removeDragOverMarker(this.dragOverIndicatorElement);
@@ -617,13 +586,9 @@ export class DragDropSurveyElements extends DragDropCore<any> {
   }
 
   private getTargetParent(dropTarget: any): any {
-    let targetParent = dropTarget.isPage || dropTarget.isPanel ? dropTarget : dropTarget.parent;
-
-    if (dropTarget.getType() === "paneldynamic") {
-      targetParent = dropTarget.templateValue;
-    }
-
-    return targetParent;
+    const designPanel = dropTarget.getPanelInDesignMode();
+    if (!!designPanel) return designPanel;
+    return dropTarget.isPage ? dropTarget : dropTarget.parent;
   }
 
   protected getTargetRow(dropTarget: any): QuestionRowModel {

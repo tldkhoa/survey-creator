@@ -11,10 +11,18 @@ $reverse-cubic-ease-out: cubic-bezier(0.32, 0, 0.67, 0);
   position: relative;
   width: var(--ctr-property-grid-width, var(--sjs-size-x60));
   min-width: var(--ctr-property-grid-min-width, var(--sjs-size-x40));
+  max-width: var(--sjs-size-x90);
   height: 100%;
   background: var(--ctr-property-grid-background-color, var(--sjs-layer-1-background-500, #ffffffff));
   border-inline-start: var(--ctr-property-grid-border-width-left, var(--sjs-stroke-x1)) solid
     var(--ctr-property-grid-border-color, var(--sjs-border-25, #d4d4d4ff));
+    box-sizing: content-box;
+}
+
+.svc-side-bar--narrow {
+  .svc-side-bar__container {
+    max-width: var(--sjs-size-x64);
+  }
 }
 
 .svc-side-bar__wrapper {
@@ -134,6 +142,7 @@ $reverse-cubic-ease-out: cubic-bezier(0.32, 0, 0.67, 0);
 $tabs-width: calc(var(--ctr-menu-toolbar-button-padding-left, var(--sjs-spacing-x1)) + var(--ctr-menu-toolbar-button-padding-right, var(--sjs-spacing-x1)) + var(--ctr-menu-toolbar-button-icon-width, var(--sjs-font-size-x3)) + var(--ctr-property-grid-tabs-padding-left, var(--sjs-spacing-x150)) + var(--ctr-property-grid-tabs-padding-right, var(--sjs-spacing-x150)));
 
 .svc-side-bar--flyout {
+  z-index: 1000;
   .svc-side-bar__shadow {
     background-color: var(--ctr-popup-haze-background-color, var(--sjs-special-haze, #cceeee59));
     position: absolute;
@@ -160,7 +169,6 @@ $tabs-width: calc(var(--ctr-menu-toolbar-button-padding-left, var(--sjs-spacing-
   .svc-sidebar-tabs {
     z-index: 1;
   }
-  z-index: 1000;
 }
 
 .svc-side-bar--mobile {
@@ -308,7 +316,7 @@ $tabs-width: calc(var(--ctr-menu-toolbar-button-padding-left, var(--sjs-spacing-
   }
 }
 
-[dir="rtl"],
+:dir(rtl),
 [style*="direction:rtl"],
 [style*="direction: rtl"],
 .svc-full-container.svc-creator__side-bar--left {

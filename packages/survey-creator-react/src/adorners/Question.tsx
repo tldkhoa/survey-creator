@@ -20,6 +20,13 @@ export interface QuestionAdornerComponentProps {
   componentData: any;
 }
 
+function QuestionElementContentFunc(props: { element: React.JSX.Element }): React.ReactElement {
+  return props.element;
+}
+
+const QuestionElementContent = React.memo(QuestionElementContentFunc);
+QuestionElementContent.displayName = "QuestionElementContent";
+
 export class QuestionAdornerComponent extends CreatorModelElement<
   QuestionAdornerComponentProps,
   any
@@ -117,7 +124,7 @@ export class QuestionAdornerComponent extends CreatorModelElement<
         )} className={this.model.cssCollapsedHiddenHeader} >
         {(
           element.hasTitle ?
-            <TitleElement element={element}></TitleElement> :
+            <TitleElement element={element} renderActions={false}></TitleElement> :
             <div
               className={this.model.cssCollapsedHiddenTitle} >
               <span className="svc-fake-title">{element.name}</span>
@@ -130,7 +137,7 @@ export class QuestionAdornerComponent extends CreatorModelElement<
   protected renderElementContent(): React.JSX.Element {
     return (
       <>
-        {this.props.element}
+        <QuestionElementContent element={this.props.element} />
         {this.renderElementPlaceholder()}
         {this.renderCarryForwardBanner()}
       </>

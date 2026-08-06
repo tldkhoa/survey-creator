@@ -4,6 +4,8 @@ import { ICreatorPlugin } from "../../creator-settings";
 import { SurveyTextWorker, SurveyTextWorkerError } from "../../textWorker";
 import { saveToFileHandler } from "../../utils/html-element-utils";
 import { settings } from "../../creator-settings";
+import { DomWindowHelper } from "survey-core";
+import { CreatorDomHelper } from "../../dom-helper";
 
 const maxErrorLength = 150;
 export abstract class JsonEditorBaseModel extends Base {
@@ -38,6 +40,7 @@ export abstract class JsonEditorBaseModel extends Base {
       this.jsonEditorChangedTimeoutId = -1;
     } else {
       const self: JsonEditorBaseModel = this;
+      const window = DomWindowHelper.getWindow();
       if (!!window) {
         this.jsonEditorChangedTimeoutId = window.setTimeout(() => {
           self.jsonEditorChangedTimeoutId = -1;
@@ -54,7 +57,7 @@ export abstract class JsonEditorBaseModel extends Base {
         items: [],
         onSelectionChanged: (action: Action) => {
           const error: SurveyTextWorkerError = action.data.error;
-          if (!!error) this.gotoError(error.at, error.rowAt, error.columnAt);
+          if (!!error)this.gotoError(error.at, error.rowAt, error.columnAt);
         },
         allowSelection: false,
         searchEnabled: false
@@ -112,8 +115,18 @@ export abstract class JsonEditorBaseModel extends Base {
     return res;
   }
   public processErrors(text: string): void {
-    const textWorker: SurveyTextWorker = new SurveyTextWorker(text);
+    const textWorker: SurveyTextWorker = this.createTextWorker();
     this.setErrors(textWorker.errors);
+  }
+  public allowingDeactivate(): boolean {
+    const textWorker: SurveyTextWorker = this.createTextWorker();
+    if (!textWorker.isJsonCorrect) return undefined;
+    return !textWorker.isJsonHasErrors;
+  }
+  private createTextWorker(): SurveyTextWorker {
+    return new SurveyTextWorker(this.text, {
+      validatePropertyValues: this.creator.validateJsonPropertyValues
+    });
   }
   public get readOnly(): boolean {
     return this.creator.readOnly;
@@ -121,10 +134,11 @@ export abstract class JsonEditorBaseModel extends Base {
 }
 
 export abstract class TabJsonEditorBasePlugin implements ICreatorPlugin {
-  private inputFileElement: HTMLInputElement;
   private importAction: Action;
   private exportAction: Action;
   private copyAction: Action;
+
+  public static iconName = "icon-codeeditor-24x24";
 
   constructor(private creator: SurveyCreatorModel) {
     this.createActions().forEach(action => creator.toolbar.actions.push(action));
@@ -170,18 +184,7 @@ export abstract class TabJsonEditorBasePlugin implements ICreatorPlugin {
       component: "sv-action-bar-item",
       needSeparator: true,
       action: () => {
-        if (!document) return;
-        if (!this.inputFileElement) {
-          this.inputFileElement = document.createElement("input");
-          this.inputFileElement.type = "file";
-          this.inputFileElement.style.display = "none";
-          this.inputFileElement.onchange = () => {
-            if (this.inputFileElement.files.length < 1) return;
-            this.importFromFile(this.inputFileElement.files[0]);
-            this.inputFileElement.value = "";
-          };
-        }
-        this.inputFileElement.click();
+        CreatorDomHelper.openFileDialog((file: File) => this.importFromFile(file));
       }
     });
     items.push(this.importAction);
@@ -238,9 +241,7 @@ export abstract class TabJsonEditorBasePlugin implements ICreatorPlugin {
   }
   public defaultAllowingDeactivate(): boolean {
     if (!this.model) return true;
-    const textWorker: SurveyTextWorker = new SurveyTextWorker(this.model.text);
-    if (!textWorker.isJsonCorrect) return undefined;
-    return !textWorker.isJsonHasErrors;
+    return this.model.allowingDeactivate();
   }
   protected abstract createModel(
     creator: SurveyCreatorModel

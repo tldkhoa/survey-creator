@@ -5,6 +5,7 @@ import { EmptySurveyCreatorOptions } from "../../src/creator-settings";
 import { CreatorTester } from "../creator-tester";
 import { TabTranslationPlugin } from "../../src/components/tabs/translation-plugin";
 import { SurveyElementActionContainer } from "../../src/components/action-container-view-model";
+import { parse } from "papaparse";
 
 test("create locales question for edit translation", () => {
   const survey = new SurveyModel({
@@ -17,9 +18,9 @@ test("create locales question for edit translation", () => {
             name: "question1",
             title: {
               default: "question 1",
-              fr: "quéstion 1",
-              it: "quéstion 1",
-              es: "quéstion 1"
+              fr: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              it: "quéstion 1", // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+              es: "quéstion 1" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
             },
             choices: [{ value: "item1", text: { fr: "Item 1 fr" } }, "item2", "item3"]
           }
@@ -44,6 +45,234 @@ test("create locales question for edit translation", () => {
   const itemsGroup = qGroup.groups[0];
   expect(itemsGroup.groups).toHaveLength(0);
   expect(itemsGroup.items).toHaveLength(2);
+});
+test("Auto-translate into the default locale: default locale is not in the 'Translate from' dropdown, issue#7815", () => {
+  const survey = new SurveyModel({
+    locale: "de",
+    title: {
+      de: "Beispielumfrage"
+    },
+    elements: [
+      {
+        type: "boolean",
+        name: "question1",
+        title: {
+          de: "Magst du Fußball?" // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+        }
+      },
+      {
+        type: "boolean",
+        name: "question2",
+        title: {
+          de: "Siehst du gern Sport im Fernsehen?"
+        }
+      }
+    ]
+  });
+  const options = new EmptySurveyCreatorOptions();
+  options.machineTranslationValue = true;
+  let fromLocaleUsed = "";
+  let toLocaleUsed: string = undefined;
+  options.doMachineTranslation = (fromLocale, toLocale, strings, callback) => {
+    fromLocaleUsed = fromLocale;
+    toLocaleUsed = toLocale;
+    callback(strings.map((str) => "en: " + str));
+  };
+
+  // The translation target is the default locale.
+  const editor = new Translation(survey, options).createTranslationEditor("");
+  expect(editor.fromLocales).toStrictEqual(["de"]);
+
+  // The default locale is the target, so it is not shown in the "Translate from" dropdown; only "de" is available.
+  const fromAction = editor.translation.stringsHeaderSurvey.navigationBar.getActionById("svc-translation-fromlocale");
+  const dropdownIds = fromAction.popupModel.contentComponentData.model.actions.map((a) => a.id);
+  expect(dropdownIds).not.toContain(null); // the default locale (id === null) is not present
+  expect(dropdownIds).toStrictEqual(["de"]);
+
+  // Auto-translate from "de" into the default locale.
+  editor.setFromLocale("de");
+  editor.doMachineTranslation();
+  expect(fromLocaleUsed).toBe("de");
+  expect(toLocaleUsed).toBe("en");
+
+  // The translated strings are displayed in the editor matrices (default locale column) before applying.
+  const translatedInMatrix: Array<any> = [];
+  editor.translation.stringsSurvey.getAllQuestions().forEach((q) => {
+    const matrix = <QuestionMatrixDropdownModel>q;
+    const targetColumn = matrix.columns[matrix.columns.length - 1];
+    expect(targetColumn.name).toBe("default");
+    matrix.visibleRows.forEach((row) => translatedInMatrix.push(row.cells[matrix.columns.length - 1].question.value));
+  });
+  expect(translatedInMatrix).toContain("en: Magst du Fußball?"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  expect(translatedInMatrix).toContain("en: Siehst du gern Sport im Fernsehen?");
+
+  editor.apply();
+
+  expect(survey.getQuestionByName("question1").locTitle.getLocaleText("")).toBe("en: Magst du Fußball?"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  expect(survey.getQuestionByName("question2").locTitle.getLocaleText("")).toBe("en: Siehst du gern Sport im Fernsehen?");
+});
+test("Auto-translate window shows Source column immediately without the Default column, issue#7815", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "title en", de: "title de" }
+      }
+    ]
+  });
+  const editor = new Translation(survey).createTranslationEditor("fr");
+  const matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
+  const headerMatrix = <QuestionMatrixDropdownModel>editor.translation.stringsHeaderSurvey.getAllQuestions()[0];
+
+  // The default locale is not shown as a separate column; the Source column (default locale) is shown immediately.
+  expect(matrix.columns).toHaveLength(2);
+  expect(matrix.columns[0].name).toBe("default");
+  expect(matrix.columns[0].readOnly).toBeTruthy();
+  expect(matrix.columns[1].name).toBe("fr");
+  expect(matrix.columns[1].readOnly).toBeFalsy();
+  expect(headerMatrix.columns[0].title).toBe("Source: Default (English)");
+  expect(headerMatrix.columns[1].title).toBe("Target: Français"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+
+  // Changing the "translate from" locale updates the Source column instead of adding a Default column.
+  editor.setFromLocale("de");
+  expect(matrix.columns).toHaveLength(2);
+  expect(matrix.columns[0].name).toBe("de");
+  expect(matrix.columns[0].readOnly).toBeTruthy();
+  expect(matrix.columns[1].name).toBe("fr");
+  expect(headerMatrix.columns[0].title).toBe("Source: Deutsch");
+  expect(headerMatrix.columns[1].title).toBe("Target: Français"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+});
+test("Auto-translate dialog persists the selected Translate from locale", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "title en", de: "title de", fr: "title fr" }
+      }
+    ]
+  });
+  const options = new EmptySurveyCreatorOptions();
+  const translation = new Translation(survey, options);
+  let persisted: string | undefined;
+  translation.getMachineTranslationFromLocale = () => persisted;
+  translation.setMachineTranslationFromLocale = (locale) => { persisted = locale; };
+
+  let editor = translation.createTranslationEditor("es");
+  expect(editor.translation.stringsHeaderSurvey.navigationBar.getActionById("svc-translation-fromlocale").title).toBe("Default (English)");
+  editor.setFromLocale("de");
+
+  editor = translation.createTranslationEditor("es");
+  let matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
+  expect(matrix.columns[0].name).toBe("de");
+  expect(editor.translation.stringsHeaderSurvey.navigationBar.getActionById("svc-translation-fromlocale").title).toBe("Deutsch");
+  expect(persisted).toBe("de");
+});
+test("Auto-translate dialog ignores persisted Translate from locale if it is no longer available", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "title en", de: "title de" }
+      }
+    ]
+  });
+  const options = new EmptySurveyCreatorOptions();
+  const translation = new Translation(survey, options);
+  translation.getMachineTranslationFromLocale = () => "fr";
+  const editor = translation.createTranslationEditor("es");
+  const matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
+  expect(matrix.columns[0].name).toBe("default");
+});
+test("Auto-translate dialog ignores persisted Translate from locale if it matches the target locale", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "title en", es: "title es" }
+      }
+    ]
+  });
+  const options = new EmptySurveyCreatorOptions();
+  const translation = new Translation(survey, options);
+  translation.getMachineTranslationFromLocale = () => "de";
+  const editor = translation.createTranslationEditor("de");
+  const matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
+  expect(matrix.columns[0].name).toBe("default");
+});
+test("Auto-translate dialog persists Translate from locale on translation plugin", () => {
+  const creator = new CreatorTester();
+  creator.onMachineTranslate.add(() => { });
+  creator.JSON = {
+    elements: [
+      {
+        type: "text",
+        name: "q1",
+        title: { default: "title en", de: "title de", fr: "title fr" }
+      }
+    ]
+  };
+  const tabTranslation = new TabTranslationPlugin(creator);
+  tabTranslation.activate();
+  let editor = tabTranslation.model.createTranslationEditor("es");
+  editor.setFromLocale("de");
+  expect(tabTranslation.machineTranslationFromLocale).toBe("de");
+
+  tabTranslation.deactivate();
+  tabTranslation.activate();
+  editor = tabTranslation.model.createTranslationEditor("es");
+  const matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
+  expect(matrix.columns[0].name).toBe("de");
+  expect(tabTranslation.machineTranslationFromLocale).toBe("de");
+});
+test("onTranslationStringVisibility for editor, Bug#7094", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    "title": "Survey title",
+    "pages": [
+      {
+        "name": "page1",
+        "elements": [
+          {
+            "type": "text",
+            "name": "question1"
+          }
+        ],
+        "title": "Page1 title"
+      },
+      {
+        "name": "page2",
+        "elements": [
+          {
+            "type": "text",
+            "name": "question2"
+          }
+        ]
+      }
+    ]
+  };
+  creator.onTranslationStringVisibility.add((sender, options) => {
+    if (options.element.getType() == "survey" && options.propertyName === "title") {
+      options.visible = false;
+    } else if (options.element["name"] === "question1" && options.propertyName === "title") {
+      options.visible = false;
+    } else {
+      options.visible = true;
+    }
+  });
+  const tabTranslation = new TabTranslationPlugin(creator);
+  tabTranslation.activate();
+  const translation = tabTranslation.model.createTranslationEditor("fr").translation;
+
+  expect(translation.root.items).toHaveLength(2);
+  expect(translation.root.groups).toHaveLength(2);
+  expect(translation.root.groups[0].name).toEqual("page1");
+  expect(translation.root.groups[0].items).toHaveLength(1);
+  expect(translation.root.groups[0].items[0].name).toEqual("title");
+  expect(translation.root.groups[1].name).toEqual("page2");
 });
 test("Apply changes on apply only", () => {
   const survey = new SurveyModel({
@@ -215,6 +444,40 @@ test("Implement machine translation for Creator", () => {
   expect(q1.locTitle.getLocaleText("fr")).toBe("Title fr");
   expect(q1.locDescription.getLocaleText("fr")).toBe("Desc fr");
 });
+test("Modify machine translation before apply, Bug#7340", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      {
+        name: "page1",
+        elements: [
+          {
+            type: "text",
+            name: "q1",
+            description: "desc"
+          }
+        ]
+      }
+    ]
+  };
+  creator.onMachineTranslate.add((sender, options) => {
+    options.callback(["Title fr", "Desc fr"]);
+  });
+  const tabTranslation = new TabTranslationPlugin(creator);
+  tabTranslation.activate();
+  const editor = tabTranslation.model.createTranslationEditor("fr");
+  const actions = editor.translation.stringsHeaderSurvey.navigationBar.actions;
+  const machineTranslationAction = actions.find(a => a.id === "svc-translation-machine");
+  machineTranslationAction?.action();
+  const matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
+  const cellQuestion = matrix.visibleRows[0].cells[1].question;
+  expect(cellQuestion.value).toBe("Title fr");
+  cellQuestion.value = "Modified Title fr";
+  editor.apply();
+  const q1 = creator.survey.getQuestionByName("q1");
+  expect(q1.locTitle.getLocaleText("fr")).toBe("Modified Title fr");
+  expect(q1.locDescription.getLocaleText("fr")).toBe("Desc fr");
+});
 test("Show Edit action only if doMachineTranslation is set", () => {
   const survey = new SurveyModel({
     elements: [
@@ -228,14 +491,18 @@ test("Show Edit action only if doMachineTranslation is set", () => {
   translation.addLocale("fr");
   let matrix = translation.localesQuestion;
   expect(matrix.visibleRows).toHaveLength(2);
+  // The default locale can be moved, so row reordering is enabled and a drag cell is added.
+  expect(matrix.allowRowReorder).toBeTruthy();
   let rows = matrix.renderedTable.rows;
   expect(rows).toHaveLength(2 * 2);
-  expect(rows[1].cells).toHaveLength(3);
-  let cell = rows[1].cells[2];
+  expect(rows[1].cells).toHaveLength(4);
+  // The default locale row has no actions when machine translation is off (it can't be removed).
+  let cell = rows[1].cells[3];
   expect(cell.isActionsCell).toBeFalsy();
-  cell = rows[3].cells[2];
+  cell = rows[3].cells[3];
   expect(cell.isActionsCell).toBeTruthy();
   expect(cell.item.value.actions).toHaveLength(1);
+  expect(cell.item.value.actions[0].iconName).toBe("icon-delete");
 
   const options = new EmptySurveyCreatorOptions();
   options.machineTranslationValue = true;
@@ -245,10 +512,14 @@ test("Show Edit action only if doMachineTranslation is set", () => {
   expect(matrix.visibleRows).toHaveLength(2);
   rows = matrix.renderedTable.rows;
   expect(rows).toHaveLength(2 * 2);
-  expect(rows[1].cells).toHaveLength(3);
-  cell = rows[1].cells[2];
-  expect(cell.isActionsCell).toBeFalsy();
-  cell = rows[3].cells[2];
+  expect(rows[1].cells).toHaveLength(4);
+  // The default locale can be auto-translated, so it shows the translate action (but still no remove action).
+  cell = rows[1].cells[3];
+  expect(cell.isActionsCell).toBeTruthy();
+  let defaultActions = cell.item.value.actions;
+  expect(defaultActions).toHaveLength(1);
+  expect(defaultActions[0].iconName).toBe("icon-language");
+  cell = rows[3].cells[3];
   expect(cell.isActionsCell).toBeTruthy();
   const actions = cell.item.value.actions;
   expect(actions).toHaveLength(2);
@@ -291,39 +562,43 @@ test("Machine translation from non default locale - UI", () => {
   expect(editor.translation.root.allLocItems).toHaveLength(3);
   expect(editor.translation.getVisibleLocales()).toHaveLength(1);
   let matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
+  let headerMatrix = <QuestionMatrixDropdownModel>editor.translation.stringsHeaderSurvey.getAllQuestions()[0];
+  // The default locale is not shown as a separate column; the Source column (default locale) is shown immediately.
   expect(matrix.showHeader).toBeFalsy();
   expect(matrix.columns).toHaveLength(2);
+  expect(matrix.columns[0].name).toBe("default");
   expect(matrix.columns[1].name).toBe("es");
+  expect(headerMatrix.columns[0].title).toBe("Source: Default (English)");
+  expect(headerMatrix.columns[1].title).toBe("Target: Español"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
 
   editor.setFromLocale("de");
   expect(editor.translation.getVisibleLocales()).toHaveLength(1);
   matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
-  let headerMatrix = <QuestionMatrixDropdownModel>editor.translation.stringsHeaderSurvey.getAllQuestions()[0];
+  headerMatrix = <QuestionMatrixDropdownModel>editor.translation.stringsHeaderSurvey.getAllQuestions()[0];
   expect(matrix.showHeader).toBeFalsy();
-  expect(matrix.columns).toHaveLength(3);
-  expect(matrix.columns[1].name).toBe("de");
-  expect(matrix.columns[2].name).toBe("es");
-  expect(headerMatrix.columns[0].title).toBe("Default (English)");
-  expect(headerMatrix.columns[1].title).toBe("Source: Deutsch");
-  expect(headerMatrix.columns[2].title).toBe("Target: Español");
+  expect(matrix.columns).toHaveLength(2);
+  expect(matrix.columns[0].name).toBe("de");
+  expect(matrix.columns[1].name).toBe("es");
+  expect(headerMatrix.columns[0].title).toBe("Source: Deutsch");
+  expect(headerMatrix.columns[1].title).toBe("Target: Español"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
 
   editor.setFromLocale("fr");
   expect(editor.translation.getVisibleLocales()).toHaveLength(1);
   matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
   headerMatrix = <QuestionMatrixDropdownModel>editor.translation.stringsHeaderSurvey.getAllQuestions()[0];
   expect(matrix.showHeader).toBeFalsy();
-  expect(matrix.columns).toHaveLength(3);
-  expect(matrix.columns[1].name).toBe("fr");
-  expect(matrix.columns[2].name).toBe("es");
-  expect(headerMatrix.columns[0].title).toBe("Default (English)");
-  expect(headerMatrix.columns[1].title).toBe("Source: Français");
-  expect(headerMatrix.columns[2].title).toBe("Target: Español");
+  expect(matrix.columns).toHaveLength(2);
+  expect(matrix.columns[0].name).toBe("fr");
+  expect(matrix.columns[1].name).toBe("es");
+  expect(headerMatrix.columns[0].title).toBe("Source: Français"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  expect(headerMatrix.columns[1].title).toBe("Target: Español"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
 
   editor.setFromLocale("");
   expect(editor.translation.getVisibleLocales()).toHaveLength(1);
   matrix = <QuestionMatrixDropdownModel>editor.translation.stringsSurvey.getAllQuestions()[0];
   expect(matrix.showHeader).toBeFalsy();
   expect(matrix.columns).toHaveLength(2);
+  expect(matrix.columns[0].name).toBe("default");
   expect(matrix.columns[1].name).toBe("es");
 });
 test("Machine translation from non default locale - onMachineTranslate", () => {
@@ -445,9 +720,9 @@ test("Modify translation strings survey in a dialog, remove actions", () => {
       }
     ]
   };
-  creator.onMachineTranslate.add((sender, options) => {});
+  creator.onMachineTranslate.add((sender, options) => { });
   creator.onSurveyInstanceCreated.add((sender, options) => {
-    if(options.area === "translation-tab:table-header-popup-editor") {
+    if (options.area === "translation-tab:table-header-popup-editor") {
       const actions = options.survey.navigationBar.actions;
       actions.splice(actions.length - 3, 3);
     }
@@ -476,7 +751,7 @@ test("Check navigation bar in translation dialog", () => {
       }
     ]
   };
-  creator.onMachineTranslate.add((sender, options) => {});
+  creator.onMachineTranslate.add((sender, options) => { });
   creator.JSON = json;
   let tabTranslation = new TabTranslationPlugin(creator);
   tabTranslation.activate();
@@ -506,7 +781,7 @@ test("Check navigation bar in translation dialog", () => {
       }
     ]
   };
-  creator.onMachineTranslate.add((sender, options) => {});
+  creator.onMachineTranslate.add((sender, options) => { });
   creator.JSON = json;
   tabTranslation = new TabTranslationPlugin(creator);
   tabTranslation.activate();
@@ -549,4 +824,70 @@ test("Do not swap languages in the property grid on auto-translation, Bug#6548",
   expect(question.value).toHaveLength(3);
   expect(question.value[1]["name"]).toBe("fr");
   expect(question.value[2]["name"]).toBe("de");
+});
+test("Machine translation, editor & export, Bug#7059", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      {
+        name: "page1",
+        elements: [
+          {
+            type: "text",
+            name: "q1",
+            description: "desc"
+          }
+        ]
+      }
+    ]
+  };
+  expect(creator.getHasMachineTranslation()).toBeFalsy();
+  creator.onMachineTranslate.add((sender, options) => {
+    options.callback(["Title fr", "Desc fr"]);
+  });
+  const tabTranslation = new TabTranslationPlugin(creator);
+  tabTranslation.activate();
+  const translation = tabTranslation.model;
+  const editor = translation.createTranslationEditor("fr");
+  const actions = editor.translation.stringsHeaderSurvey.navigationBar.actions;
+  expect(actions).toHaveLength(4);
+  expect(actions[3].id).toBe("svc-translation-export");
+  expect(actions[1].id).toBe("svc-translation-machine");
+  actions[1].action();
+  let exported = new Array<any>();
+  parse(editor.translation.exportToCSV(), {
+    complete: function (results, file) {
+      exported = results.data;
+    }
+  });
+
+  expect(exported).toHaveLength(3);
+  expect(exported[0]).toEqual(["description ↓ - language →", "default", "fr"]); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  expect(exported[1]).toEqual([
+    "survey.page1.q1.title",
+    "q1",
+    "Title fr"
+  ]);
+  expect(exported[2]).toEqual([
+    "survey.page1.q1.description",
+    "desc",
+    "Desc fr"
+  ]);
+  editor.cancel();
+  parse(translation.exportToCSV(), {
+    complete: function (results, file) {
+      exported = results.data;
+    }
+  });
+
+  expect(exported).toHaveLength(3);
+  expect(exported[0]).toEqual(["description ↓ - language →", "default"]); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
+  expect(exported[1]).toEqual([
+    "survey.page1.q1.title",
+    "q1"
+  ]);
+  expect(exported[2]).toEqual([
+    "survey.page1.q1.description",
+    "desc"
+  ]);
 });

@@ -2,12 +2,13 @@ import {
   Base,
   ItemValue,
   property,
-  QuestionCheckboxModel,
   QuestionSelectBase,
   Serializer,
   JsonObjectProperty,
   DragOrClickHelper,
-  Helpers
+  Helpers,
+  ITargets,
+  PanelModelBase
 } from "survey-core";
 import { SurveyCreatorModel } from "../creator-base";
 import { DragDropChoices } from "survey-core";
@@ -16,6 +17,9 @@ import { getLocString } from "../editorLocalization";
 import { getNextItemText } from "../utils/creator-utils";
 import { ICollectionItemAllowOperations } from "../creator-settings";
 import { StringEditorConnector } from "./string-editor";
+import { ExpandCollapseManager, IExpandCollapseChoice } from "../expand-collapse-manager";
+import { SurveyHelper } from "../survey-helper";
+import { DomDocumentHelper } from "survey-core";
 
 const specificChoices = {
   "noneItem": "showNoneItem",
@@ -25,7 +29,7 @@ const specificChoices = {
   "dontKnowItem": "showDontKnowItem"
 };
 
-export class ItemValueWrapperViewModel extends Base {
+export class ItemValueWrapperViewModel extends Base implements IExpandCollapseChoice {
   @property({ defaultValue: false }) isNew: boolean;
   @property({ defaultValue: false }) isDragging: boolean;
   @property({ defaultValue: false }) isDragDropGhost: boolean;
@@ -38,9 +42,9 @@ export class ItemValueWrapperViewModel extends Base {
     public item: ItemValue
   ) {
     super();
-
+    this.item.onExpandPanelAtDesign.add(this.onExpandPanelAtDesign);
     this.updateIsNew(question, item);
-    for(let key in specificChoices) {
+    for (let key in specificChoices) {
       this.registerOnPropertyChanged(key, specificChoices[key]);
     }
     if (this.isNew) {
@@ -68,12 +72,13 @@ export class ItemValueWrapperViewModel extends Base {
     if (this.allowItemOperations.allowAdd === undefined) {
       this.allowItemOperations.allowAdd = true;
     }
-    if(!this.allowItemOperations.allowAdd) {
+    if (!this.allowItemOperations.allowAdd) {
       this.updateIsNewVisibility();
     }
     if (!this.creator.isCanModifyProperty(question, "choices")) {
       this.canTouchItems = false;
     }
+    this.setupShowPanel();
   }
 
   private dragOrClickHelper: DragOrClickHelper;
@@ -93,7 +98,10 @@ export class ItemValueWrapperViewModel extends Base {
   private updateNewItemValue() {
     if (!this.creator || !this.question || !this.question.newItem) return;
     this.question.newItem.value = this.creator.getNextItemValue(this.question);
-    this.question.newItem.text = getNextItemText(this.question.choices);
+    const nextText = getNextItemText(this.question.choices);
+    if (nextText) {
+      this.question.newItem.text = nextText;
+    }
   }
   private registerOnPropertyChanged(itemName: string, propertyName: string): void {
     if (this.question[itemName] === this.item) {
@@ -115,18 +123,27 @@ export class ItemValueWrapperViewModel extends Base {
     return false;
   }
 
-  startDragItemValue = (pointerDownEvent: PointerEvent, currentTarget: any) => {
-    this.dragDropHelper.startDrag(pointerDownEvent, this.item, this.question, <HTMLElement>currentTarget);
-  }
+  startDragItemValue = (pointerDownEvent: PointerEvent, targets: ITargets) => {
+    this.dragDropHelper.startDrag(pointerDownEvent, this.item, this.question, targets.currentTarget);
+  };
 
   private get dragDropHelper(): DragDropChoices {
     return this.creator.dragDropChoices;
+  }
+  private get expandCollapseManager(): ExpandCollapseManager {
+    return this.creator.expandCollapseManager;
   }
   public dispose(): void {
     super.dispose();
     this.dragDropHelper.onGhostPositionChanged.remove(
       this.handleDragDropGhostPositionChanged
     );
+    if (this.item) {
+      this.item.onExpandPanelAtDesign.remove(this.onExpandPanelAtDesign);
+    }
+    if (this.canShowPanel()) {
+      this.expandCollapseManager.disposeChoice(this.item, this);
+    }
   }
 
   private getGhostPosition(item: any): string {
@@ -153,15 +170,15 @@ export class ItemValueWrapperViewModel extends Base {
     return this.question.choices.indexOf(item) !== -1;
   }
   private getSpecificProp(model: ItemValueWrapperViewModel): string {
-    for(let key in specificChoices) {
-      if(model.question[key] === model.item) return specificChoices[key];
+    for (let key in specificChoices) {
+      if (model.question[key] === model.item) return specificChoices[key];
     }
     return undefined;
   }
 
   public add(model: ItemValueWrapperViewModel) {
     const propName = this.getSpecificProp(model);
-    if(propName) {
+    if (propName) {
       model.question[propName] = true;
       return;
     }
@@ -177,7 +194,7 @@ export class ItemValueWrapperViewModel extends Base {
 
   public remove(model: ItemValueWrapperViewModel) {
     const propName = this.getSpecificProp(model);
-    if(propName) {
+    if (propName) {
       model.question[propName] = false;
       return;
     }
@@ -199,8 +216,7 @@ export class ItemValueWrapperViewModel extends Base {
     if (this.question.choices.length > 0) {
       if (index < this.question["_lastActiveItemValueIndex"]) {
         indexToFocus = index - 1;
-      }
-      else {
+      } else {
         indexToFocus = index;
       }
       if (indexToFocus < 0) indexToFocus = 0;
@@ -210,7 +226,10 @@ export class ItemValueWrapperViewModel extends Base {
   }
   private focusNextElementToRemove(index) {
     setTimeout(() => {
-      const el = document.getElementById(this.question.id);
+      const root = this.creator.rootElement?.getRootNode() || DomDocumentHelper.getDocument();
+      if (!(root instanceof Document || root instanceof ShadowRoot)) return;
+      const el = root.querySelector("#" + this.question.id);
+      if (!el) return;
       const buttons = el.querySelectorAll(".svc-item-value-controls__remove");
       (buttons[index] as HTMLElement)?.focus();
     }, 100
@@ -221,14 +240,14 @@ export class ItemValueWrapperViewModel extends Base {
     this.updateIsNewVisibility();
   }
   private updateIsNewVisibility(): void {
-    if(this.isNew) {
+    if (this.isNew) {
       this.item.setIsVisible(!(this.allowItemOperations?.allowAdd === false));
     }
   }
 
   get allowRemove() {
-    const minChoices = this.creator.minimumChoicesCount;
-    if(minChoices > 0 && minChoices >= this.question.choices.length) return false;
+    const minChoices = this.creator.minChoices;
+    if (minChoices > 0 && minChoices >= this.question.choices.length) return false;
     const isNew = !this.question.isItemInList(this.item);
     const isAutoGenerated = this.isAutoGeneratedItem(this.item);
     return !this.creator.readOnly && this.canTouchItems && (this.allowItemOperations.allowDelete) && !isNew && !isAutoGenerated;
@@ -245,16 +264,62 @@ export class ItemValueWrapperViewModel extends Base {
     return !this.creator.readOnly && this.canTouchItems && (this.allowItemOperations.allowAdd) && isNew && !isAutoGenerated;
   }
   public select(model: ItemValueWrapperViewModel, event: Event|undefined) {
-    if(model.question.inMatrixMode) return;
+    if (model.question.inMatrixMode) return;
     model.creator.selectElement(model.question, "choices", false);
     event && event.stopPropagation();
   }
   private isAutoGeneratedItem(item: ItemValue): boolean {
     const val = item.value;
-    if(!Helpers.isNumber(val)) return false;
+    if (!Helpers.isNumber(val)) return false;
     const min = this.question.choicesMin;
     const max = this.question.choicesMax;
-    if(!Helpers.isNumber(min) || !Helpers.isNumber(max) || min === max && min === 0) return false;
+    if (!Helpers.isNumber(min) || !Helpers.isNumber(max) || min === max && min === 0) return false;
     return val >= min && val <= max;
+  }
+  private canShowPanelValue: boolean = undefined;
+  public canShowPanel(): boolean {
+    if (this.canShowPanelValue === undefined) {
+      this.canShowPanelValue = this.calcCanShowPanel();
+    }
+    return this.canShowPanelValue;
+  }
+  private calcCanShowPanel(): boolean {
+    if (!this.item.supportElements) return false;
+    const level = this.creator.maxChoiceContentNestingLevel;
+    if (level <= 0) return false;
+    if (this.question.isBuiltInChoice(this.item)) return false;
+    let parent = this.question.parent;
+    let index = 0;
+    while(!!parent && index < level && SurveyHelper.isChoiceItemPanel(parent as PanelModelBase)) {
+      index++;
+      parent = parent.parent;
+    }
+    return !!parent && index < level;
+  }
+  public get showPanel(): boolean {
+    return this.getPropertyValue("showPanel", false);
+  }
+  public set showPanel(val: boolean) {
+    if (val && !this.canShowPanel()) return;
+    if (val) {
+      this.item.panel.onFirstRendering();
+    }
+    this.expandCollapseManager.setChoicesState(this.item, val, this);
+    this.expandCollapse(val);
+  }
+  public expandCollapse(val: boolean): void {
+    this.setPropertyValue("showPanel", val);
+  }
+  public togglePanel(): void {
+    this.showPanel = !this.showPanel;
+  }
+  private onExpandPanelAtDesign = () => {
+    this.showPanel = true;
+  };
+  private setupShowPanel() {
+    const state = this.expandCollapseManager.isChoiceExpanded(this.item);
+    if (state) {
+      this.showPanel = true;
+    }
   }
 }

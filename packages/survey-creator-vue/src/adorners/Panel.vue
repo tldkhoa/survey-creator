@@ -17,6 +17,7 @@
         v-if="!!adorner.element.hasTitle"
         :is="'survey-element-title'"
         :element="adorner.element"
+        :renderActions="false"
       />
       <div v-else :class="adorner.cssCollapsedHiddenTitle">
         <span class="svc-fake-title">{{ adorner.element.name }}</span>
@@ -155,13 +156,6 @@ const adorner = useCreatorModel(
 const addNewQuestion = (event: Event) => {
   event.stopPropagation();
   adorner.value.addNewQuestion();
-};
-const selectQuestionType = (event: any) => {
-  event.stopPropagation();
-  adorner.value.questionTypeSelectorModel?.action(
-    adorner.value.questionTypeSelectorModel,
-    event
-  );
 };
 // svc-panel
 </script>

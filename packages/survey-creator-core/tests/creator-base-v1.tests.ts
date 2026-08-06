@@ -14,9 +14,10 @@ import {
   Question,
   PageModel,
   ItemValue,
-  QuestionPanelDynamicModel
+  QuestionPanelDynamicModel,
+  MatrixDropdownColumn
 } from "survey-core";
-import { getNextValue, getNextItemText } from "../src/utils/creator-utils";
+import { getNextValue, getNextItemText, getNextColumnTitle } from "../src/utils/creator-utils";
 import { editorLocalization } from "../src/editorLocalization";
 import { ConditionEditor } from "../src/property-grid/condition-survey";
 import { CreatorTester } from "./creator-tester";
@@ -36,7 +37,7 @@ function getSurveyJson(): any {
       {
         name: "page1",
         title: "Page 1",
-        questions: [
+        elements: [
           { type: "text", name: "question1" },
           {
             name: "question2",
@@ -49,10 +50,10 @@ function getSurveyJson(): any {
           }
         ]
       },
-      { name: "page2", questions: [{ name: "question3", type: "comment" }] },
+      { name: "page2", elements: [{ name: "question3", type: "comment" }] },
       {
         name: "page3",
-        questions: [
+        elements: [
           {
             name: "question4",
             columns: ["Column 1", "Column 2", "Column 3"],
@@ -120,10 +121,31 @@ test("getNextItemText for simple text", (): any => {
   expect(getNextItemText(choices)).toBeFalsy();
 });
 
+test("getNextColumnTitle", (): any => {
+  const columns: Array<MatrixDropdownColumn> = [];
+  expect(getNextColumnTitle(columns)).toBeFalsy();
+  columns.push(new MatrixDropdownColumn("col1"));
+  columns.push(new MatrixDropdownColumn("col2"));
+  expect(getNextColumnTitle(columns)).toBeFalsy();
+  columns[0].title = "Column 1";
+  columns[1].title = "Column 2";
+  expect(getNextColumnTitle(columns)).toEqual("Column 3");
+});
+
+test("getNextColumnTitle with no pattern", (): any => {
+  const columns: Array<MatrixDropdownColumn> = [];
+  columns.push(new MatrixDropdownColumn("Column 1"));
+  columns.push(new MatrixDropdownColumn("Column 2"));
+  expect(getNextColumnTitle(columns)).toBeFalsy();
+  columns[0].title = "Title abc";
+  columns[1].title = "Title bde";
+  expect(getNextColumnTitle(columns)).toBeFalsy();
+});
+
 test("Set Text property", () => {
   const creator = new CreatorTester();
   const json = {
-    questions: [
+    elements: [
       {
         type: "checkbox",
         name: "car",
@@ -305,6 +327,39 @@ test("onElementDeleting event", () => {
   expect(counter).toEqual(3);
 });
 
+test("onElementAllowOperations event for deleteCurrentElement", () => {
+  const creator = new CreatorTester();
+  creator.JSON = { pages: [{ name: "page1" }] };
+  let counter = 0;
+  let canRemove = true;
+  creator.onElementAllowOperations.add((sender, options) => {
+    options.allowDelete = canRemove;
+    counter++;
+  });
+
+  const page = creator.survey.pages[0];
+  const q1 = page.addNewQuestion("text", "q1");
+  const q2 = page.addNewQuestion("text", "q2");
+  page.addNewQuestion("text", "q3");
+
+  expect(page.questions).toHaveLength(3);
+  creator.selectElement(creator.survey.getQuestionByName("q2"));
+  creator.deleteCurrentElement();
+  expect(page.questions).toHaveLength(2);
+  expect(counter).toEqual(1);
+
+  canRemove = false;
+  creator.selectElement(creator.survey.getQuestionByName("q1"));
+  creator.deleteCurrentElement();
+  expect(page.questions).toHaveLength(2);
+  expect(counter).toEqual(2);
+
+  canRemove = true;
+  creator.deleteCurrentElement();
+  expect(page.questions).toHaveLength(1);
+  expect(counter).toEqual(3);
+});
+
 test("Delete object and selectedElement property", () => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -361,7 +416,7 @@ test("fast copy tests, copy a question", () => {
     creator.survey.pages[0].addNewQuestion("text", "question1")
   );
   q1.placeholder = "I'm here";
-  creator.fastCopyQuestion(q1);
+  creator.copyQuestion(q1);
   expect(creator.survey.pages[0].questions).toHaveLength(2);
   const q2 = <QuestionTextModel>creator.survey.pages[0].questions[1];
   expect(q2.name).toEqual("question2");
@@ -377,7 +432,7 @@ test("fast copy tests, copy a panel with questions and a nested panel", () => {
   const p2 = p1.addNewPanel("panel2");
   const q2 = p2.addNewQuestion("text", "question2");
   (<any>creator.survey).selectedElement = p1;
-  creator.fastCopyQuestion(p1);
+  creator.copyQuestion(p1);
 
   expect(survey.pages[0].elements).toHaveLength(2);
   const newPanel = <PanelModel>survey.pages[0].elements[1];
@@ -419,7 +474,7 @@ test("fast copy tests, set the correct parent", () => {
   const p2 = p1.addNewPanel("panel2");
   const q2 = p2.addNewQuestion("text", "question2");
   creator.selectElement(q2);
-  creator.fastCopyQuestion(q2);
+  creator.copyQuestion(q2);
   expect(p2.questions).toHaveLength(2);
   const newQuestion = <QuestionTextModel>p2.questions[1];
   expect(newQuestion.name).toEqual("question3");
@@ -565,12 +620,12 @@ test("Do not allow to select page object", () => {
   const question = creator.survey.getQuestionByName("question1");
   creator.selectedElement = question;
   expect(creator.selectedElement["name"]).toEqual("question1");
-  creator.onSelectedElementChanging.add(function (c, options) {
+  creator.onElementSelecting.add(function (c, options) {
     if (
-      options.newSelectedElement != null &&
-      options.newSelectedElement.getType() == "page"
+      options.element != null &&
+      options.element.getType() == "page"
     ) {
-      options.newSelectedElement = creator.survey;
+      options.element = creator.survey;
     }
   });
   creator.selectedElement = creator.survey.pages[0];
@@ -580,10 +635,10 @@ test("Do not allow to select page object", () => {
 test("Do not allow to select page/survey objects", () => {
   const creator = new CreatorTester();
   creator.JSON = getSurveyJson();
-  creator.onSelectedElementChanging.add(function (c, options) {
-    const el = options.newSelectedElement;
+  creator.onElementSelecting.add(function (c, options) {
+    const el = options.element;
     if (!el || el.getType() == "page" || el.getType() == "survey") {
-      options.newSelectedElement =
+      options.element =
         creator.survey.getAllQuestions().length > 0
           ? creator.survey.getAllQuestions()[0]
           : null;
@@ -753,7 +808,7 @@ test("generate element name based on another survey", () => {
 
 test("creator.onConditionQuestionsGetList, Bug#957", () => {
   const creator = new CreatorTester();
-  creator.onConditionQuestionsGetList.add(function (sender, options) {
+  creator.onConditionGetQuestionList.add(function (sender, options) {
     options.list = options.list.filter(
       (item) => item.question.getType() === "text"
     );
@@ -779,7 +834,7 @@ test("creator.onConditionQuestionsGetList, Bug#957", () => {
 });
 test("creator.onConditionQuestionsGetList, sortOrder", () => {
   const creator = new CreatorTester();
-  creator.onConditionQuestionsGetList.add(function (sender, options) {
+  creator.onConditionGetQuestionList.add(function (sender, options) {
     options.sortOrder = "none";
     options.list = options.list.filter(
       (item) => item.question.getType() === "text"
@@ -807,14 +862,13 @@ test("creator.onConditionQuestionsGetList, sortOrder", () => {
   expect(questionValue.choices[1].value).toEqual("q2");
 });
 
-test("creator.onGetObjectDisplayName, change visible name for objects", () => {
+test("creator.onElementGetDisplayName, change visible name for objects", () => {
   const creator = new CreatorTester();
   let reason = "";
   let area = "";
   creator.onElementGetDisplayName.add(function (sender, options) {
-    reason = options.reason;
     area = options.area;
-    options.displayName = options.obj.title + " [" + options.obj.name + "]";
+    options.displayName = options.element.title + " [" + options.element.name + "]";
   });
   creator.JSON = {
     elements: [
@@ -839,20 +893,20 @@ test("creator.onGetObjectDisplayName, change visible name for objects", () => {
 });
 
 test(
-  "use creator.onGetObjectDisplayName instead of creator.onGetObjectTextInPropertyGrid event, update on property changing",
+  "use creator.onElementGetDisplayName instead of creator.onGetObjectTextInPropertyGrid event, update on property changing",
   () => {
     const creator = new CreatorTester();
     creator.onElementGetDisplayName.add(function (sender, options) {
-      if (options.reason === "property-grid" && options.area === "property-grid-header:element-list") {
-        if (!!options.obj.title) {
-          options.displayName = options.obj.title;
+      if (options.area === "property-grid-header:element-list") {
+        if (!!options.element.title) {
+          options.displayName = options.element.title;
         }
-        if (!!options.obj.description) {
-          options.displayName = options.obj.description;
+        if (!!options.element.description) {
+          options.displayName = options.element.description;
         }
       }
-      if (options.reason === "property-grid-title" && options.area === "property-grid-header:selected-element") {
-        options.displayName = options.obj.name + " Properties";
+      if (options.area === "property-grid-header:selected-element") {
+        options.displayName = options.element.name + " Properties";
       }
     });
     creator.JSON = {
@@ -882,8 +936,8 @@ test(
   }
 );
 
-test("creator options.maxLogicItemsInCondition, hide `Add Condition` on exceeding the value", () => {
-  const creator = new CreatorTester({ maxLogicItemsInCondition: 2 });
+test("creator options.logicMaxItemsInCondition, hide `Add Condition` on exceeding the value", () => {
+  const creator = new CreatorTester({ logicMaxItemsInCondition: 2 });
   creator.JSON = {
     elements: [
       { name: "q1", type: "text" },
@@ -951,7 +1005,7 @@ test("SurveyPropertyConditionEditor, set correct locale into internal survey, Bu
   expect(creator["designerPropertyGrid"].survey.locale).toEqual("de");
   const question = creator.survey.getQuestionByName("q2");
   const editor = new ConditionEditor(creator.survey, question, creator);
-  expect(editor.editSurvey.locale).toEqual("de");
+  expect(editor.editSurvey.locale).toBeFalsy();
   editorLocalization.currentLocale = "";
 });
 test("creator.onSurveyInstanceCreated, can pass ConditionEditor as model", () => {
@@ -969,7 +1023,7 @@ test("creator.onSurveyInstanceCreated, can pass ConditionEditor as model", () =>
   };
   let model;
   creator.onSurveyInstanceCreated.add((sender, options) => {
-    if (options.reason === "condition-builder") {
+    if (options.area === "logic-rule:condition-editor") {
       model = options.model;
     }
   });
@@ -1068,6 +1122,61 @@ test("Update expressions on copyElements for panel dynamic", () => {
   expect(newPanel.templateElements[1].name).toBe("question6");
   expect((<Question>newPanel.templateElements[1]).visibleIf).toEqual("{panel.question5} = 'a'");
 });
+test("Dynamic Panel - A field's validation rule is not updated and works unexpectedly after a Dynamic Panel is copied Bug#7456", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        type: "paneldynamic",
+        name: "question1",
+        templateElements: [
+          {
+            type: "text",
+            name: "question2"
+          },
+          {
+            type: "text",
+            name: "question3",
+            validators: [
+              {
+                type: "expression",
+                expression: "{panel.question2} > 20 and {panel.question3} < 80"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const panel = <QuestionPanelDynamicModel>creator.survey.getQuestionByName("question1");
+  const newPanel = <QuestionPanelDynamicModel>creator.copyElement(panel);
+  expect((<any>newPanel.templateElements[1]).validators[0].expression).toEqual("{panel.question5} > 20 and {panel.question6} < 80");
+});
+test("Dynamic Panel - A valueName question property is not updated when a Dynamic Panel is duplicated Bug#7455", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        type: "paneldynamic",
+        name: "question1",
+        templateElements: [
+          {
+            type: "text",
+            name: "question2"
+          },
+          {
+            type: "text",
+            name: "question3",
+            valueName: "question2"
+          }
+        ]
+      }
+    ]
+  };
+  const panel = <QuestionPanelDynamicModel>creator.survey.getQuestionByName("question1");
+  const newPanel = <QuestionPanelDynamicModel>creator.copyElement(panel);
+  expect((<any>newPanel.templateElements[1]).valueName).toEqual("question5");
+});
 test("Update expressions on copyElements for matrix dynamic in detail panel", () => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -1152,7 +1261,7 @@ test("onModified options", () => {
 });
 test("getDisplayText https://surveyjs.answerdesk.io/ticket/details/T1380", () => {
   const creator = new CreatorTester();
-  creator.showObjectTitles = true;
+  creator.useElementTitles = true;
   creator.JSON = getSurveyJson();
   const model = new PageNavigatorViewModel(new PagesController(creator), "");
   expect(model.items[0].title).toEqual("Page 1");
@@ -1163,6 +1272,48 @@ test("getDisplayText https://surveyjs.answerdesk.io/ticket/details/T1380", () =>
   creator.JSON = getSurveyJson();
   const model = new PageNavigatorViewModel(new PagesController(creator), "");
   expect(model.items[0].title).toEqual("Page 1");
+});
+test("selectFromStringEditor should prevent focus on property editor", () => {
+  const creator = new CreatorTester();
+  creator.JSON = { elements: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] };
+  const q1 = creator.survey.getQuestionByName("q1");
+  const q2 = creator.survey.getQuestionByName("q2");
+  creator.selectElement(q1);
+  const propertyGrid = creator["designerPropertyGrid"];
+  const log: { propertyName: string, focus: boolean }[] = [];
+  const originalSelectProperty = propertyGrid.selectProperty.bind(propertyGrid);
+  propertyGrid.selectProperty = (propertyName: string, focus: boolean) => {
+    log.push({ propertyName, focus });
+    originalSelectProperty(propertyName, focus);
+  };
+
+  // Select q2 with propertyName "title" and selectFromStringEditor = false => should focus
+  creator.selectFromStringEditor = false;
+  creator.selectElement(q2, "title");
+  expect(log.length).toBe(1);
+  expect(log[0].propertyName).toBe("title");
+  expect(log[0].focus).toBe(true);
+  log.length = 0;
+
+  // Select q1 with propertyName "title" and selectFromStringEditor = true => should NOT focus
+  creator.selectFromStringEditor = true;
+  creator.selectElement(q1, "title");
+  expect(log.length).toBe(1);
+  expect(log[0].propertyName).toBe("title");
+  expect(log[0].focus).toBe(false);
+  log.length = 0;
+
+  // Verify selectFromStringEditor is reset to false after selectionChanged
+  expect(creator.selectFromStringEditor).toBe(false);
+
+  // Select q2 with propertyName "title" and selectFromStringEditor = true, focus = false => should NOT focus
+  creator.selectFromStringEditor = true;
+  creator.selectElement(q2, "title", false);
+  expect(log.length).toBe(1);
+  expect(log[0].propertyName).toBe("title");
+  expect(log[0].focus).toBe(false);
+
+  propertyGrid.selectProperty = originalSelectProperty;
 });
 test(
   "creator getMenuItems should respect property visibility (e.g. for image question) - https://github.com/surveyjs/survey-creator/issues/897",
@@ -1180,7 +1331,7 @@ test(
 test("creator getMenuItems should respect property readOnly - https://github.com/surveyjs/survey-creator/issues/1024", () => {
   const creator = new CreatorTester(undefined);
   const question = new QuestionTextModel("qt");
-  creator.onGetPropertyReadOnly.add(function (sender, options) {
+  creator.onPropertyGetReadOnly.add(function (sender, options) {
     if (options.property.name == "isRequired") {
       options.readOnly = true;
     }

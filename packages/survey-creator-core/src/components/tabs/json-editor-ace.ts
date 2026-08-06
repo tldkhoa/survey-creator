@@ -8,6 +8,7 @@ import {
   TabJsonEditorBasePlugin
 } from "./json-editor-plugin";
 import "./json-editor-ace.scss";
+import { DomWindowHelper } from "survey-core";
 export class AceJsonEditorModel extends JsonEditorBaseModel {
   public static aceBasePath: string = "";
   private aceEditor: any;
@@ -31,6 +32,7 @@ export class AceJsonEditorModel extends JsonEditorBaseModel {
   }
 
   public init(aceEditor: any): void {
+    const window = DomWindowHelper.getWindow();
     this.aceEditor = aceEditor;
     const aceModules = (window["ace"] as any)?.define?.modules;
     if (!(aceModules && aceModules["ace/ext/searchbox"])) {
@@ -41,7 +43,7 @@ export class AceJsonEditorModel extends JsonEditorBaseModel {
       try {
         window["ace"]["config"].set("basePath", AceJsonEditorModel.aceBasePath);
         this.aceEditor.session.setMode("ace/mode/json");
-      } catch { }
+      } catch{ }
     }
     const self: AceJsonEditorModel = this;
     this.aceEditor.setShowPrintMargin(false);
@@ -68,8 +70,9 @@ export class AceJsonEditorModel extends JsonEditorBaseModel {
       .getUndoManager();
     this.aceCanUndo = undoManager.hasUndo();
     this.aceCanRedo = undoManager.hasRedo();
-    var isFocused: any = this.aceEditor.isFocused();
-    if (isFocused === true) {
+    const isFocused = this.aceEditor.isFocused() === true;
+    const isSearchBoxActive = this.aceEditor?.searchBox?.active === true;
+    if (isFocused || isSearchBoxActive) {
       this.isJSONChanged = !undoManager.isClean();
     }
   }
@@ -111,16 +114,13 @@ export class AceJsonEditorModel extends JsonEditorBaseModel {
 export class TabJsonEditorAcePlugin
   extends TabJsonEditorBasePlugin
   implements ICreatorPlugin {
-  constructor(creator: SurveyCreatorModel) {
-    super(creator);
-    creator.addTab({ name: "json", plugin: this, iconName: "icon-codeeditor-24x24", componentName: "svc-tab-json-editor-ace" });
-  }
   protected createModel(
     creator: SurveyCreatorModel
   ): JsonEditorBaseModel {
     return new AceJsonEditorModel(creator);
   }
   public static hasAceEditor(): boolean {
+    const window = DomWindowHelper.getWindow();
     return typeof window !== "undefined" && typeof window["ace"] !== "undefined";
   }
 }

@@ -1,11 +1,22 @@
 import {
   AdaptiveActionContainer,
-  Action
+  Action,
+  ResponsivityManager,
+  UpdateResponsivenessMode
 } from "survey-core";
 import { listComponentCss } from "./list-theme";
-
+class SurveyElementResponsivityManager extends ResponsivityManager {
+  constructor(container: HTMLDivElement, model: SurveyElementActionContainer) {
+    super(container, model);
+  }
+  shouldProcessResponsiveness():boolean {
+    return (this["model"] as SurveyElementActionContainer).isResponsivenessAllowed && super.shouldProcessResponsiveness();
+  }
+}
 export class SurveyElementActionContainer extends AdaptiveActionContainer {
   public alwaysShrink = false;
+  protected responsivityManager: SurveyElementResponsivityManager;
+
   private needToShrink(item: Action, shrinkTypeConverterAction: boolean) {
     return (item.innerItem.location == "start" && shrinkTypeConverterAction || item.innerItem.location != "start");
   }
@@ -64,7 +75,7 @@ export class SurveyElementActionContainer extends AdaptiveActionContainer {
       this.setModeForActions(true);
       return;
     }
-    if(this.visibleActions.length > 1) {
+    if (this.visibleActions.length > 1) {
       this.visibleActions.forEach((item) => {
         if (item.id == "convertTo") {
           item.mode = "small";
@@ -82,5 +93,18 @@ export class SurveyElementActionContainer extends AdaptiveActionContainer {
     }
 
     this.hiddenItemsListModel.setItems(items.filter(i => i.mode == "popup").map(i => i.innerItem));
+  }
+  private _isResponsivenessAllowed: boolean = false;
+  allowResponsiveness() {
+    if (!this._isResponsivenessAllowed) {
+      this._isResponsivenessAllowed = true;
+      this.raiseUpdate({ updateResponsivenessMode: UpdateResponsivenessMode.Hard });
+    }
+  }
+  public get isResponsivenessAllowed() {
+    return this._isResponsivenessAllowed;
+  }
+  protected createResponsivityManager(container: HTMLDivElement): ResponsivityManager {
+    return new SurveyElementResponsivityManager(container, this);
   }
 }

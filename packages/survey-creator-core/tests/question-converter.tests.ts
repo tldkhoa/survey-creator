@@ -21,6 +21,8 @@ import {
 } from "survey-core";
 import { QuestionConverter } from "../src/questionconverter";
 import { QuestionConvertMode, settings } from "../src/creator-settings";
+import { CreatorTester } from "./creator-tester";
+import { ItemValueWrapperViewModel } from "../src/components/item-value";
 
 test("get converted classes", () => {
   settings.questionConvertMode = QuestionConvertMode.CompatibleTypes;
@@ -113,14 +115,14 @@ test("Convert to custom component", () => {
     title: "Full Name",
     elementsJSON: []
   });
-  const survey = new SurveyModel({ questions: [{ type: "text", name: "q1" }] });
+  const survey = new SurveyModel({ elements: [{ type: "text", name: "q1" }] });
   const questionText = survey.getAllQuestions()[0];
   const component = QuestionConverter.convertObject(questionText, "fullname", questionText.toJSON());
   expect(component.name).toBe("q1");
   ComponentCollection.Instance.clear();
 });
 test("Convert choices to rateValues", () => {
-  const survey = new SurveyModel({ questions: [{ type: "radiogroup", name: "q1", choices: ["i1", "i2"] }] });
+  const survey = new SurveyModel({ elements: [{ type: "radiogroup", name: "q1", choices: ["i1", "i2"] }] });
   const src = survey.getAllQuestions()[0];
   const dest = <QuestionRatingModel>QuestionConverter.convertObject(src, "rating", src.toJSON());
   expect(dest.getType()).toBe("rating");
@@ -128,7 +130,7 @@ test("Convert choices to rateValues", () => {
   expect(dest.rateValues[0].value).toEqual("i1");
 });
 test("Convert rateValues to choices", () => {
-  const survey = new SurveyModel({ questions: [{ type: "rating", name: "q1", rateValues: ["i1", "i2"] }] });
+  const survey = new SurveyModel({ elements: [{ type: "rating", name: "q1", rateValues: ["i1", "i2"] }] });
   const src = survey.getAllQuestions()[0];
   const dest = <QuestionRadiogroupModel>QuestionConverter.convertObject(src, "radiogroup", src.toJSON());
   expect(dest.getType()).toBe("radiogroup");
@@ -136,7 +138,7 @@ test("Convert rateValues to choices", () => {
   expect(dest.choices[0].value).toEqual("i1");
 });
 test("Do not convert default choices", () => {
-  const survey = new SurveyModel({ questions: [{ type: "radiogroup", name: "q1", choices: ["item1", "item2", "item3"] }] });
+  const survey = new SurveyModel({ elements: [{ type: "radiogroup", name: "q1", choices: ["item1", "item2", "item3"] }] });
   const src = survey.getAllQuestions()[0];
   const objJSON = QuestionConverter.getObjJSON(src, { type: "radiogroup", name: "question1", choices: ["item1", "item2", "item3"] });
   const dest = <QuestionRatingModel>QuestionConverter.convertObject(src, "rating", objJSON);
@@ -177,18 +179,12 @@ test("Convert text and radio question to image picker", () => {
   const newQ2 = <QuestionImagePickerModel>page.questions[1];
   const newQ3 = <QuestionImagePickerModel>page.questions[2];
   const newQ4 = <QuestionImagePickerModel>page.questions[3];
-  expect(newQ1.choices).toHaveLength(4);
-  expect(newQ1.choices[0].value).toEqual("Image 1");
-  expect(newQ1.choices[0].imageLink).toEqual("https://surveyjs.io/Content/Images/examples/image-picker/lion.jpg");
+  expect(newQ1.choices).toHaveLength(0);
   expect(newQ2.choices).toHaveLength(2);
   expect(newQ2.choices[0].value).toEqual("item1");
   expect(newQ2.choices[0].imageLink).toBeFalsy();
-  expect(newQ3.choices).toHaveLength(4);
-  expect(newQ3.choices[0].value).toEqual("Image 1");
-  expect(newQ3.choices[0].imageLink).toEqual("https://surveyjs.io/Content/Images/examples/image-picker/lion.jpg");
-  expect(newQ4.choices).toHaveLength(4);
-  expect(newQ4.choices[0].value).toEqual("Image 1");
-  expect(newQ4.choices[0].imageLink).toEqual("https://surveyjs.io/Content/Images/examples/image-picker/lion.jpg");
+  expect(newQ3.choices).toHaveLength(0);
+  expect(newQ4.choices).toHaveLength(0);
 });
 test("Convert matrix question", () => {
   var survey = new SurveyModel();
@@ -403,13 +399,15 @@ test("Convert text to custom widget barrating", () => {
 test("Remove incorrect validators, Bug#4228", () => {
   const survey = new SurveyModel({
     elements: [
-      { type: "text", name: "q1",
+      {
+        type: "text", name: "q1",
         validators: [
           { type: "numeric", minValue: 10 },
           { type: "text", maxLength: 20 },
         ]
       },
-      { type: "checkbox", name: "q2",
+      {
+        type: "checkbox", name: "q2",
         validators: [
           { type: "answercount", minCount: 3 }
         ]
@@ -436,7 +434,8 @@ test("Remove incorrect validators, Bug#4228", () => {
 test("Convert matrix into matrixdropdown, Bug#4455", () => {
   const survey = new SurveyModel({
     elements: [
-      { type: "matrix", name: "q1",
+      {
+        type: "matrix", name: "q1",
         columns: [{ value: 1, text: "Column 1" }],
         rows: [{ value: 1, text: "Row 1" }]
       }
@@ -527,6 +526,69 @@ test("Convert default matrix dropdown into single matrix, Bug#5025", () => {
   expect(matrix3.rows).toHaveLength(2);
   expect(matrix3.columns[1].name).toBe("Column 2");
   expect(matrix3.rows[1].value).toBe("Row 2");
+});
+test("Convert checkbox to radiogroup and back, keep nested panel and collapse choice adorner, Bug#7803", () => {
+  const creator = new CreatorTester();
+  creator.maxChoiceContentNestingLevel = 1;
+  creator.JSON = {
+    elements: [
+      {
+        type: "checkbox",
+        name: "q1",
+        choices: [
+          "item1",
+          { value: "item2", elements: [{ type: "text", name: "nested1" }] }
+        ]
+      }
+    ]
+  };
+  const checkbox = <QuestionCheckboxModel>creator.survey.getQuestionByName("q1");
+  // The second choice item adorner can show its nested panel. Expand it.
+  const checkboxItemAdorner = new ItemValueWrapperViewModel(creator, checkbox, checkbox.choices[1]);
+  expect(checkboxItemAdorner.canShowPanel()).toBeTruthy();
+  checkboxItemAdorner.showPanel = true;
+  expect(checkboxItemAdorner.showPanel).toBeTruthy();
+  const panel = <PanelModel>(<any>checkbox.choices[1]).panel;
+  expect(panel.elements).toHaveLength(1);
+  expect(panel.elements[0].name).toEqual("nested1");
+
+  // Convert the root question (not the nested textbox) into radiogroup.
+  creator.selectElement(checkbox);
+  creator.convertCurrentQuestion("radiogroup");
+  const radio = <QuestionRadiogroupModel>creator.survey.getQuestionByName("q1");
+  expect(radio.getType()).toEqual("radiogroup");
+  // The nested panel and its element are preserved and reconnected to the survey so it renders.
+  const radioPanel = <PanelModel>(<any>radio.choices[1]).panel;
+  expect(radioPanel.elements).toHaveLength(1);
+  expect(radioPanel.elements[0].name).toEqual("nested1");
+  expect(radioPanel.survey).toBeTruthy();
+  expect(radioPanel.parent).toBeTruthy();
+  // The converted question must not keep the choice item expanded state.
+  expect(checkboxItemAdorner.showPanel).toBeFalsy();
+  expect(creator.expandCollapseManager.isChoiceExpanded(checkbox.choices[1])).toBeFalsy();
+  // The choice item adorner must reset to the collapsed state after conversion.
+  const radioItemAdorner = new ItemValueWrapperViewModel(creator, radio, radio.choices[1]);
+  expect(radioItemAdorner.canShowPanel()).toBeTruthy();
+  expect(radioItemAdorner.showPanel).toBeFalsy();
+  expect(creator.expandCollapseManager.isChoiceExpanded(radio.choices[1])).toBeFalsy();
+
+  // Convert back into checkbox: the nested panel is kept and the adorner is collapsed again.
+  radioItemAdorner.showPanel = true;
+  creator.selectElement(radio);
+  creator.convertCurrentQuestion("checkbox");
+  const checkbox2 = <QuestionCheckboxModel>creator.survey.getQuestionByName("q1");
+  expect(checkbox2.getType()).toEqual("checkbox");
+  const checkbox2Panel = <PanelModel>(<any>checkbox2.choices[1]).panel;
+  expect(checkbox2Panel.elements).toHaveLength(1);
+  expect(checkbox2Panel.elements[0].name).toEqual("nested1");
+  expect(checkbox2Panel.survey).toBeTruthy();
+  expect(checkbox2Panel.parent).toBeTruthy();
+  // The expanded radiogroup choice item adorner is collapsed by the conversion.
+  expect(radioItemAdorner.showPanel).toBeFalsy();
+  expect(creator.expandCollapseManager.isChoiceExpanded(radio.choices[1])).toBeFalsy();
+  const checkbox2ItemAdorner = new ItemValueWrapperViewModel(creator, checkbox2, checkbox2.choices[1]);
+  expect(checkbox2ItemAdorner.showPanel).toBeFalsy();
+  expect(creator.expandCollapseManager.isChoiceExpanded(checkbox2.choices[1])).toBeFalsy();
 });
 test("get converted classes, it should include itself", () => {
   settings.questionConvertMode = QuestionConvertMode.CompatibleTypes;

@@ -5,6 +5,7 @@ import {
 import { SurveyLogicItem } from "./components/tabs/logic-items";
 import { ICreatorPlugin } from "./creator-settings";
 import { ICreatorTheme } from "./creator-theme/creator-themes";
+import { QuestionToolboxItem } from "./toolbox";
 
 export interface ElementDeletingEvent {
   /**
@@ -28,32 +29,37 @@ export interface ElementDeletingEvent {
 export interface GetPropertyReadOnlyEvent {
   /**
    * A property whose read-only status you can change.
+   * @since 2.0.0
    */
   property: JsonObjectProperty;
   /**
    * A property that nests `options.property` (`choices` for an item value, `columns` for a matrix column, `rows` for a matrix row etc.). `options.parentProperty` has a value only for nested properties.
+   * @since 2.0.0
    */
   parentProperty: JsonObjectProperty;
   /**
    * @deprecated Use `options.element` instead.
+   * @since 2.0.0
    */
   obj?: Base;
   /**
    * @deprecated Use `options.parentElement` instead.
+   * @since 2.0.0
    */
   parentObj?: Base;
   /**
    * A Boolean value that specifies the property's read-only status.
+   * @since 2.0.0
    */
   readOnly: boolean;
 }
 export interface PropertyGetReadOnlyEvent extends GetPropertyReadOnlyEvent {
   /**
-   * A survey element (question, panel, page, or the survey itself) for which you can change the read-only status. 
+   * A survey element (question, panel, page, or the survey itself) for which you can change the read-only status.
    */
   element: Base;
   /**
-   * A survey element that contains `options.parentProperty`. `options.parentObj` has a value only for nested properties.
+   * A survey element that contains `options.parentProperty`. `options.parentElement` has a value only for nested properties.
    */
   parentElement: Base;
 }
@@ -109,7 +115,7 @@ export interface HtmlToMarkdownEvent {
 export type ElementGetExpandCollapseStateEventReason = "loading" | "collapse-all" | "expand-all" | "drag-start" | "drag-end";
 export interface ElementGetExpandCollapseStateEvent {
   /**
-   * A survey element (question, panel, or page) whose expand/collapse state you can switch. 
+   * A survey element (question, panel, or page) whose expand/collapse state you can switch.
    */
   element: Question | PanelModel | PageModel;
   /**
@@ -120,6 +126,19 @@ export interface ElementGetExpandCollapseStateEvent {
    * A value that indicates what caused the event to raise: the loading of a survey JSON schema, a click on the Expand All or Collapse All button, or the beginning or end of a drag and drop operation.
    */
   reason: ElementGetExpandCollapseStateEventReason;
+}
+
+export interface BeforeShowInplaceDescriptionEditorEvent {
+  /**
+   * A survey element (survey, question, panel, or page) whose in-place description editor is about to be displayed on the design surface.
+   * @since 2.5.33
+   */
+  element: SurveyModel | Question | PanelModel | PageModel;
+  /**
+   * A Boolean property that specifies whether the in-place description editor is displayed. Set this property to `false` to hide the editor for the current `options.element` or to `true` to display it.
+   * @since 2.5.33
+   */
+  show: boolean;
 }
 
 export interface ElementAllowOperationsEvent {
@@ -172,14 +191,37 @@ export interface ElementAllowOperationsEvent {
    */
   allowShowSettings: boolean | undefined;
 }
-
+export interface AllowAddElementEvent {
+  /**
+   * The name of the toolbox item used to create the element. Usually matches the element's [type](https://surveyjs.io/form-library/documentation/api-reference/question#getType).
+   * @since 2.3.8
+   */
+  name: string;
+  /**
+   * The [toolbox item instance](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolboxitem) that corresponds to the element.
+   * @since 2.3.8
+   */
+  toolboxItem?: QuestionToolboxItem;
+  /**
+   * The element's JSON definition.
+   * @since 2.3.8
+   */
+  json?: any;
+  /**
+   * A Boolean property that you can set to `false` to prevent adding or converting to this element type.
+   * @since 2.3.8
+   */
+  allow: boolean;
+}
 export interface DefineElementMenuItemsEvent {
   /**
    * @deprecated Use `options.element` instead.
+   * @since 2.0.0
    */
   obj?: Base;
   /**
    * @deprecated Use `options.actions` instead.
+   * @since 2.0.0
    */
   items?: IAction[];
 }
@@ -190,7 +232,7 @@ export interface ElementGetActionsEvent extends DefineElementMenuItemsEvent {
    */
   element: Base;
   /**
-   * An array of adorner actions. You can add, modify, or remove actions from this array.
+   * An array of adorner actions. You can add, modify, or remove actions from this array. Refer to the [`IAction`](https://surveyjs.io/form-library/documentation/api-reference/iaction) interface description for information about the properties of an action object.
    */
   actions: IAction[];
 }
@@ -219,14 +261,17 @@ export interface PropertyAddingEvent {
 export interface PropertyShowingEvent extends PropertyAddingEvent {
   /**
    * A Boolean property that you can set to `false` if you do not want to add the property.
+   * @since 2.0.0
    */
   show: boolean;
   /**
    * A survey element that contains `options.property`: page, panel, question, the survey itself, item value (choice option), matrix column, etc.
+   * @since 2.0.0
    */
   element: Base;
   /**
    * A survey element that contains `options.parentProperty`. `options.parentElement` has a value only for nested properties.
+   * @since 2.0.0
    */
   parentElement: Base;
 }
@@ -279,7 +324,7 @@ export interface PropertyEditorUpdateTitleActionsEvent {
    */
   property: JsonObjectProperty;
   /**
-   * A list of title actions.
+   * A list of title actions. Refer to the [`IAction`](https://surveyjs.io/form-library/documentation/api-reference/iaction) interface description for information about the properties of an action object.
    */
   titleActions: IAction[];
 }
@@ -348,6 +393,49 @@ export interface CollectionItemAllowOperationsEvent {
    * A Boolean property that you can set to `false` if you want to prevent the target item from being edited.
    */
   allowEdit: boolean;
+}
+
+export interface CollectionItemDeletingEvent {
+  /**
+   * @deprecated Use `options.element` instead.
+   * @since 2.5.11
+   */
+  obj?: Base;
+  /**
+   * A survey element (survey, page, panel, question) that contains the collection to which the target item belongs.
+   * @since 2.5.11
+   */
+  element: Base;
+  /**
+   * A property that contains the collection to which the target item belongs.
+   * @since 2.5.11
+   */
+  property: JsonObjectProperty;
+  /**
+   * The property's name: `columns`, `rows`, `choices`, `rateValues`, etc.
+   * @since 2.5.11
+   */
+  propertyName: string;
+  /**
+   * An array of collection items to which the target item belongs ([`columns`](https://surveyjs.io/form-library/documentation/api-reference/matrix-table-question-model#columns) or [`rows`](https://surveyjs.io/form-library/documentation/api-reference/matrix-table-question-model#rows) in matrix questions, [`choices`](https://surveyjs.io/form-library/documentation/api-reference/questionselectbase#choices) in select-based questions, etc.).
+   * @since 2.5.11
+   */
+  collection: Base[];
+  /**
+   * A target collection item.
+   * @since 2.5.11
+   */
+  item: Base;
+  /**
+   * @deprecated Use `options.allow` instead.
+   * @since 2.5.11
+   */
+  allowDelete?: boolean;
+  /**
+   * A Boolean property that you can set to `false` if you want to prevent the target item from being deleted.
+   * @since 2.5.11
+   */
+  allow: boolean;
 }
 
 export interface CollectionItemAddedEvent {
@@ -479,10 +567,12 @@ export interface PropertyValueChangingEvent {
 export interface BeforePropertyChangedEvent extends PropertyValueChangingEvent {
   /**
    * A survey element (question, panel, page, or the survey itself) whose property is being edited.
+   * @since 2.0.0
    */
   element: Base;
   /**
    * An old property value.
+   * @since 2.0.0
    */
   oldValue: any;
 }
@@ -504,6 +594,7 @@ export interface PropertyValueChangedEvent {
 export interface AfterPropertyChangedEvent extends PropertyValueChangedEvent {
   /**
    * A survey element (question, panel, page, or the survey itself) whose property has changed.
+   * @since 2.0.0
    */
   element: Base;
 }
@@ -545,7 +636,7 @@ export interface GetConditionOperatorEvent {
    */
   questionName: string;
   /**
-   * A condition operator for which the event is raised: `"empty"`, `"notempty"`, `"equal"`, `"notequal"`, `"contains"`, `"notcontains"`, `"anyof"`, `"allof"`, `"greater"`, `"less"`, `"greaterorequal"`, or `"lessorequal"`.
+   * A condition operator for which the event is raised: `"empty"`, `"notempty"`, `"equal"`, `"notequal"`, `"contains"`, `"notcontains"`, `"anyof"`, `"noneof"`, `"allof"`, `"greater"`, `"less"`, `"greaterorequal"`, or `"lessorequal"`.
    */
   operator: string;
   /**
@@ -556,7 +647,7 @@ export interface GetConditionOperatorEvent {
 
 export interface LogicRuleGetDisplayTextEvent {
   /**
-   * A logical expression associated with the logic rule. 
+   * A logical expression associated with the logic rule.
    */
   expression: string;
   /**
@@ -576,12 +667,12 @@ export interface LogicRuleGetDisplayTextEvent {
 export interface ModifiedEvent {
   /**
   * A value that indicates the modification: `"ADDED_FROM_TOOLBOX"`, `"ADDED_FROM_PAGEBUTTON"`, `"PAGE_ADDED"`, `"QUESTION_CONVERTED"`, `"ELEMENT_COPIED"`, `"PROPERTY_CHANGED"`, `"ELEMENT_REORDERED"`, `"OBJECT_DELETED"`, `"JSON_EDITOR"`
-  * 
+  *
   * Depending on the `options.type` value, the `options` object contains parameters listed below:
-  * 
+  *
   * `options.type`: `"ADDED_FROM_TOOLBOX"` | `"ADDED_FROM_PAGEBUTTON"` | `"ELEMENT_COPIED"`
   * - `options.question` - An added or copied survey element.
-  * 
+  *
   * `options.type`: `"PAGE_ADDED"`
   * - `options.newValue` - An added page.
   *
@@ -641,7 +732,7 @@ export interface QuestionAddedEvent {
    */
   page: PageModel;
   /**
-   * A value that indicates how the question was added: dragged from the [Toolbox](https://surveyjs.io/survey-creator/documentation/toolbox-customization) (`"DROPPED_FROM_TOOLBOX"`), created using the Add Question button (`"ADDED_FROM_PAGEBUTTON"`), duplicated (`"ELEMENT_COPIED"`), or converted from another question type (`"ELEMENT_CONVERTED"`).
+   * A value that indicates how the question was added: from the [Toolbox](https://surveyjs.io/survey-creator/documentation/toolbox-customization) (`"DROPPED_FROM_TOOLBOX"` when added via drag-and-drop or `"ADDED_FROM_TOOLBOX"` when added via click), using the Add Question button (`"ADDED_FROM_PAGEBUTTON"`), by duplicating an existing question (`"ELEMENT_COPIED"`), or by converting from another question type (`"ELEMENT_CONVERTED"`).
    */
   reason: string;
 }
@@ -656,7 +747,7 @@ export interface PanelAddedEvent {
    */
   page: PageModel;
   /**
-   * A value that indicates how the panel was added: dragged from the [Toolbox](https://surveyjs.io/survey-creator/documentation/toolbox-customization) (`"DROPPED_FROM_TOOLBOX"`), created using the Add Question button (`"ADDED_FROM_PAGEBUTTON"`), or duplicated (`"ELEMENT_COPIED"`).
+   * A value that indicates how the panel was added: from the [Toolbox](https://surveyjs.io/survey-creator/documentation/toolbox-customization) (`"DROPPED_FROM_TOOLBOX"` when added via drag-and-drop or `"ADDED_FROM_TOOLBOX"` when added via click), using the Add Question button (`"ADDED_FROM_PAGEBUTTON"`), or by duplicating an existing question (`"ELEMENT_COPIED"`), or by converting from another element type (`"ELEMENT_CONVERTED"`).
    */
   reason: string;
 }
@@ -685,7 +776,7 @@ export interface QuestionConvertingEvent {
 
 export interface PageGetFooterActionsEvent {
   /**
-   * An array of actions. You can add, modify, or remove actions from this array.
+   * An array of actions. You can add, modify, or remove actions from this array. Refer to the [`IAction`](https://surveyjs.io/form-library/documentation/api-reference/iaction) interface description for information about the properties of an action object.
    */
   actions: IAction[];
   /**
@@ -702,9 +793,9 @@ export interface PageGetFooterActionsEvent {
 export interface SurveyInstanceCreatedEvent {
   /**
    * A Survey Creator UI element for which a survey is instantiated. Contains one of the following values:
-   *   - `"designer-tab"` - A preview survey in the Designer tab.
-   *   - `"preview-tab"` - A preview survey in the Preview tab.
-   *   - `"property-grid"` - A survey that represents the Property Grid.
+   *   - `"designer-tab"` - A preview survey in the Designer tab. [View Demo](https://surveyjs.io/survey-creator/examples/customize-form-builder-ui/)
+   *   - `"preview-tab"` - A preview survey in the Preview tab. [View Demo](https://surveyjs.io/survey-creator/examples/customize-form-builder-ui/)
+   *   - `"property-grid"` - A survey that represents the Property Grid. [View Demo](https://surveyjs.io/survey-creator/examples/hide-category-from-property-grid/)
    *   - `"default-value-popup-editor"` - A survey that allows you to specify the default or correct value (for quizzes) in a pop-up window.
    *   - `"logic-rule:condition-editor"` - A survey that allows you to configure conditions in a logic rule.
    *   - `"logic-rule:action-editor"` - A survey that allows you to configure actions in a logic rule.
@@ -714,7 +805,7 @@ export interface SurveyInstanceCreatedEvent {
    *   - `"translation-tab:language-list"` - A survey that displays the language list in the Translations tab.
    *   - `"translation-tab:table"` - A survey that displays the translation table in the Translations tab.
    *   - `"translation-tab:table-header"` - A survey that displays the header of the translation table in the Translations tab.
-   *   - `"translation-tab:table-popup-editor"` - A survey that displays a translation table for an individual language in a pop-up window. 
+   *   - `"translation-tab:table-popup-editor"` - A survey that displays a translation table for an individual language in a pop-up window.
    *   - `"table-values-popup-editor"` - A survey that allows you to edit values of a table (Choices, Rows, Columns, etc.) in a pop-up window.
    *   - `"matrix-cell-values-popup-editor"` - A survey that allows you to [specify cell texts of a Single-Select Matrix](https://surveyjs.io/form-library/examples/scoring-rubric-example/) in a pop-up window.
    *   - `"matrix-cell-question-popup-editor"` - A survey that allows you to configure a question within a cell of a [Multi-Select](https://surveyjs.io/form-library/examples/multi-select-matrix-question/) or [Dynamic Matrix](https://surveyjs.io/form-library/examples/dynamic-matrix-add-new-rows/) in a pop-up window.
@@ -773,6 +864,7 @@ export interface ElementFocusingEvent {
 export interface ElementSelectingEvent extends ElementFocusingEvent {
   /**
    * An element that is going to be selected.
+   * @since 2.0.0
    */
   element: Base;
 }
@@ -786,6 +878,7 @@ export interface ElementFocusedEvent {
 export interface ElementSelectedEvent extends ElementFocusedEvent {
   /**
    * The [selected element](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#selectedElement).
+   * @since 2.0.0
    */
   element: Base;
 }
@@ -994,11 +1087,11 @@ export interface DragDropAllowEvent {
    */
   allow: boolean;
   /**
-   * @deprecated Use `options.draggedElement` instead.
+   * @deprecated Use `options.toElement` instead.
    */
   target?: IElement;
   /**
-   * @deprecated Use `options.toElement` instead.
+   * @deprecated Use `options.draggedElement` instead.
    */
   source?: IElement;
 }
@@ -1024,7 +1117,7 @@ export interface CreateCustomMessagePanelEvent {
 
 export interface ActiveTabChangingEvent {
   /**
-   * A tab that is going to become active: `"designer"`, `"preview"`, `"theme"`, `"json"`, `"logic"`, or `"translation"`. 
+   * A tab that is going to become active: `"designer"`, `"preview"`, `"theme"`, `"json"`, `"logic"`, or `"translation"`.
    */
   tabName: string;
   /**
@@ -1092,16 +1185,41 @@ export interface DragStartEndEvent {
 export interface CreatorThemePropertyChangedEvent {
   /**
    * A property name.
+   * @since 2.0.0
    */
   name: string;
   /**
    * A new property value.
+   * @since 2.0.0
    */
   value: any;
 }
 export interface CreatorThemeSelectedEvent {
   /**
    * A selected Survey Creator theme.
+   * @since 2.0.1
    */
   theme: ICreatorTheme;
+}
+export interface AllowInplaceEditEvent {
+  /**
+   * A survey element (question, panel, page, or the survey itself) whose property is being edited.
+   * @since 2.3.7
+   */
+  element: Base;
+  /**
+   * A choice item being edited. Defined only when in-place editing targets a choice option.
+   * @since 2.3.7
+   */
+  item?: ItemValue;
+  /**
+   * The name of the property being edited.
+   * @since 2.3.7
+   */
+  propertyName: string;
+  /**
+   * A Boolean property that you can set to `false` if you want to disable in-place editing.
+   * @since 2.3.7
+   */
+  allow: boolean;
 }

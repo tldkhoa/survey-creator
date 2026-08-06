@@ -1,8 +1,14 @@
-import { Base, ComputedUpdater, IAction, ISurveyData, ItemValue, JsonMetadata, JsonMetadataClass, JsonObjectProperty, MatrixDropdownColumn, MatrixDropdownRowModelBase, MatrixDynamicRowModel, PanelModel, Question, QuestionHtmlModel, QuestionMatrixDropdownModelBase, QuestionMatrixDropdownRenderedRow, QuestionMatrixDynamicModel, QuestionRatingModel, renamedIcons, Serializer, SurveyElement, SurveyModel } from "survey-core";
+import {
+  Base, ComputedUpdater, Helpers, IAction, GetMatrixRowActionsEvent, ItemValue,
+  JsonMetadataClass, JsonObjectProperty, MatrixDropdownColumn, MatrixDropdownRowModelBase,
+  MatrixDynamicRowModel, PanelModel, Question, QuestionMatrixDropdownModelBase,
+  QuestionMatrixDropdownRenderedRow, QuestionMatrixDynamicModel, QuestionRatingModel,
+  renamedIcons, Serializer, SurveyElement
+} from "survey-core";
 import { editorLocalization } from "../editorLocalization";
 import { SurveyQuestionProperties } from "../question-editor/properties";
 import { ISurveyCreatorOptions, settings } from "../creator-settings";
-import { getNextItemText, getNextValue, getQuestionFromObj } from "../utils/creator-utils";
+import { getNextColumnTitle, getNextItemText, getNextValue, getQuestionFromObj } from "../utils/creator-utils";
 import { FastEntryEditor, FastEntryEditorBase } from "./fast-entry";
 import {
   IPropertyEditorSetup,
@@ -57,7 +63,7 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
   private initializePlaceholder(rowObj: any, cellQuestion: Question, propertyName: string) {
     const objType = typeof rowObj.getType === "function" && rowObj.getType();
     if (cellQuestion.getType() === "text" && !!objType) {
-      if (propertyName === "text" && objType === "itemvalue") {
+      if (propertyName === "text" && Serializer.isDescendantOf(objType, "itemvalue")) {
         (<any>cellQuestion).placeholder = new ComputedUpdater<string>(() => {
           return rowObj.locText.getPlaceholder();
         });
@@ -82,12 +88,14 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
   }
   public onGetMatrixRowAction(
     obj: Base,
-    options: any,
-    setObjFunc: (obj: Base) => void
+    prop: JsonObjectProperty,
+    evtOptions: GetMatrixRowActionsEvent,
+    setObjFunc: (obj: Base) => void,
+    options: ISurveyCreatorOptions
   ) {
-    const question: QuestionMatrixDynamicModel = options.question;
-    const row: MatrixDynamicRowModel = options.row;
-    const actions: IAction[] = options.actions;
+    const question = <QuestionMatrixDynamicModel>evtOptions.question;
+    const row = <MatrixDynamicRowModel>evtOptions.row;
+    const actions: IAction[] = evtOptions.actions;
     if (this.getEditItemAsStandAlone()) {
       actions.push({
         id: "svd-grid-edit-column",
@@ -97,7 +105,7 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
         showTitle: false,
         location: "end",
         action: () => {
-          var column = <MatrixDropdownColumn>options.row.editingObj;
+          const column = <MatrixDropdownColumn>evtOptions.row.editingObj;
           setObjFunc(column);
         }
       });
@@ -114,7 +122,7 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
       showDetailAction.location = "end";
       showDetailAction.ariaExpanded = row.isDetailPanelShowing;
       showDetailAction.action = () => {
-        row.showHideDetailPanelClick();
+        this.showHideDetailPanel(row, options);
         showDetailAction.iconName = row.isDetailPanelShowing ? "icon-editing-finish" : "icon-edit";
       };
       showDetailAction.visibleIndex = 0;
@@ -126,6 +134,15 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
     }
     updateMatixActionsClasses(actions);
   }
+  private showHideDetailPanel(row: MatrixDynamicRowModel, options: ISurveyCreatorOptions) {
+    const hasDetail = !!row.detailPanel;
+    row.showHideDetailPanelClick();
+    if (!!row.detailPanel && !hasDetail) {
+      row.detailPanel.questions.forEach(q => {
+        PropertyGridEditorCollection.onAfterSetValue(q.obj, q, q.property, options);
+      });
+    }
+  }
   private getShowDetailActionIconName(row: MatrixDynamicRowModel) {
     return row.isDetailPanelShowing ? "icon-editing-finish" : "icon-edit";
   }
@@ -134,9 +151,9 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
   }
   protected getHasAddButton(): boolean { return true; }
   public onGetQuestionTitleActions(obj: Base, options: any, creator: ISurveyCreatorOptions): void {
-    if(!this.getHasAddButton()) return;
+    if (!this.getHasAddButton()) return;
     const question: QuestionMatrixDynamicModel = options.question;
-    options.titleActions.push({
+    options.actions.push({
       id: "add-item",
       iconName: "icon-add",
       iconSize: "auto",
@@ -175,12 +192,19 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
       item[this.getObjTypeName()] = item.getType();
     }
     const arr = obj[prop.name];
+    const safeArr = Array.isArray(arr) ? arr : (Array.isArray(matrix.value) ? matrix.value : []);
     if (Serializer.isDescendantOf(item.getType(), "itemvalue")) {
-      item.text = getNextItemText(arr);
+      const nextText = getNextItemText(safeArr);
+      if (nextText || !Serializer.isDescendantOf(item.getType(), "imageitemvalue")) {
+        item.text = nextText;
+      }
     }
-    arr.push(item);
-    if (arr != matrix.value) {
-      matrix.value = arr;
+    if (Serializer.isDescendantOf(item.getType(), "matrixdropdowncolumn")) {
+      item.title = getNextColumnTitle(safeArr);
+    }
+    safeArr.push(item);
+    if (safeArr != matrix.value) {
+      matrix.value = safeArr;
     }
     return item;
   }
@@ -251,7 +275,7 @@ export abstract class PropertyGridEditorMatrix extends PropertyGridEditor {
     if (!!prop && !!prop.className) {
       var properties = Serializer.getProperties(prop.className);
       for (var i = 0; i < properties.length; i++) {
-        if(SurveyHelper.isPropertyVisible(undefined, properties[i], undefined, "list")) {
+        if (SurveyHelper.isPropertyVisible(undefined, properties[i], undefined, "list")) {
           res.push(properties[i].name);
         }
       }
@@ -451,7 +475,7 @@ export class PropertyGridEditorMatrixItemValues extends PropertyGridEditorMatrix
     );
   }
   protected excludeTextPropertyName(propNames: Array<string>, options: ISurveyCreatorOptions): Array<string> {
-    const hideText = options?.inplaceEditForValues;
+    const hideText = options?.inplaceEditChoiceValues;
     return !!hideText ? propNames.filter(p => p !== "text") : propNames;
   }
   protected filterPropertyNames(propNames: Array<string>, options: ISurveyCreatorOptions): Array<string> {
@@ -472,7 +496,7 @@ export class PropertyGridEditorMatrixItemValues extends PropertyGridEditorMatrix
       column.isVisible &&
       !column.readOnly &&
       !this.hasMultipleLanguage(items) &&
-      !this.hasVisibleIfOrEnableIf(items)
+      !editorLocalization.currentLocale
     );
   }
   protected getAllowRowDragDrop(prop: JsonObjectProperty): boolean { return true; }
@@ -482,7 +506,15 @@ export class PropertyGridEditorMatrixItemValues extends PropertyGridEditorMatrix
     question: Question,
     options: ISurveyCreatorOptions
   ): IPropertyEditorSetup {
-    var names = (<any>question).columns.filter(c => !c.readOnly).map(c => c.name);
+    const names = (<any>question).columns.filter(c => !c.readOnly).map(c => c.name);
+    const addProperty = (name: string) => {
+      const prop = Serializer.findProperty("itemvalue", name);
+      if (prop && prop.visible) {
+        names.push(name);
+      }
+    };
+    addProperty("visibleIf");
+    addProperty("enableIf");
     return new FastEntryEditor(obj[prop.name], options, prop.className, names);
   }
   public canClearPropertyValue(
@@ -522,14 +554,14 @@ export class PropertyGridEditorMatrixItemValues extends PropertyGridEditorMatrix
     return res;
   }
   protected getMinimumRowCount(obj: Base, prop: JsonObjectProperty, options: ISurveyCreatorOptions): number {
-    if (prop.name === "choices") return options.minimumChoicesCount;
-    return super.getMaximumRowCount(obj, prop, options);
+    if (prop.name === "choices") return options.minChoices;
+    return super.getMinimumRowCount(obj, prop, options);
   }
   protected getMaximumRowCount(obj: Base, prop: JsonObjectProperty, options: ISurveyCreatorOptions): number {
-    if (prop.name === "choices") return options.maximumChoicesCount;
-    if (prop.name === "rows") return options.maximumRowsCount;
-    if (prop.name === "columns") return options.maximumColumnsCount;
-    if (prop.name === "rateValues") return options.maximumRateValues;
+    if (prop.name === "choices") return options.maxChoices;
+    if (prop.name === "rows") return options.maxRows;
+    if (prop.name === "columns") return options.maxColumns;
+    if (prop.name === "rateValues") return options.maxRateValues;
     return super.getMaximumRowCount(obj, prop, options);
   }
   private hasMultipleLanguage(items: Array<ItemValue>): boolean {
@@ -538,17 +570,6 @@ export class PropertyGridEditorMatrixItemValues extends PropertyGridEditorMatrix
     }
     for (var i = 0; i < items.length; i++) {
       if (items[i].locText.hasNonDefaultText()) {
-        return true;
-      }
-    }
-    return false;
-  }
-  private hasVisibleIfOrEnableIf(items: Array<ItemValue>): boolean {
-    if (!items || !Array.isArray(items)) {
-      return false;
-    }
-    for (var i = 0; i < items.length; i++) {
-      if (!!items[i].visibleIf || items[i].enableIf) {
         return true;
       }
     }
@@ -595,20 +616,43 @@ export class PropertyGridEditorMatrixRateValues extends PropertyGridEditorMatrix
     const ratingQuestion = <QuestionRatingModel>getQuestionFromObj(obj as SurveyElement);
     this.updateAllowAddRemove(matrixQuestion, ratingQuestion);
     obj.onPropertyChanged.add((sender, options) => {
-      if (options.name == "rateCount" || options.name == "rateDisplayMode") {
+      if (options.name == "rateCount" || options.name == "rateType") {
         this.updateAllowAddRemove(matrixQuestion, ratingQuestion);
       }
     });
   }
 
   public onGetQuestionTitleActions(obj: Base, options: any, creator: ISurveyCreatorOptions): void {
-    const clearAction = options.titleActions.filter((a) => a.id == "property-grid-clear")[0];
+    const clearAction = options.actions.filter((a) => a.id == "property-grid-clear")[0];
     if (clearAction) clearAction.visible = false;
     super.onGetQuestionTitleActions(obj, options, creator);
   }
 
   protected filterPropertyNames(propNames: Array<string>, options: ISurveyCreatorOptions): Array<string> {
     return this.excludeTextPropertyName(propNames, options);
+  }
+}
+export class PropertyGridEditorMatrixCustomLabels extends PropertyGridEditorMatrixItemValues {
+  public fit(prop: JsonObjectProperty): boolean {
+    return prop.type == "sliderlabel[]";
+  }
+  public onMatrixCellValidate(obj: Base, options: any): string {
+    const newVal = options.value;
+    if (!Helpers.isNumber(newVal)) return;
+    if (options.columnName == "value" && !options.error) {
+      const val = Helpers.getNumber(newVal);
+      const errorVal = this.getMinMaxError(obj, val);
+      if (!!errorVal) {
+        options.error = options.question.getLocalizationString(errorVal[0]).replace("{0}", errorVal[1]);
+      }
+    }
+  }
+  private getMinMaxError(obj: Base, val: number): [string, number] {
+    const min = (<any>obj).min;
+    const max = (<any>obj).max;
+    if (val < min) return ["minError", min];
+    if (val > max) return ["maxError", max];
+    return null;
   }
 }
 
@@ -633,7 +677,7 @@ export class PropertyGridEditorMatrixColumns extends PropertyGridEditorMatrix {
     prop: JsonObjectProperty,
     options: ISurveyCreatorOptions
   ): number {
-    return options.maximumColumnsCount;
+    return options.maxColumns;
   }
   protected getAllowRowDragDrop(prop: JsonObjectProperty): boolean { return true; }
 }
@@ -665,7 +709,7 @@ export class PropertyGridEditorMatrixPages extends PropertyGridEditorMatrix {
     return prop.type == "surveypages";
   }
   protected addItem(creator: ISurveyCreatorOptions, obj: Base, question: QuestionMatrixDynamicModel) {
-    if(creator.canAddPage()) {
+    if (creator.canAddPage()) {
       super.addItem(creator, obj, question);
     }
   }
@@ -778,7 +822,7 @@ export class PropertyGridEditorMatrixMutlipleTextItems extends PropertyGridEdito
         q.value = Serializer.getObjPropertyValue(editor, q.property.name);
       });
     }
-  } 0
+  } 0;
 }
 
 export abstract class PropertyGridEditorMatrixMultipleTypes extends PropertyGridEditorMatrix {
@@ -800,7 +844,7 @@ export abstract class PropertyGridEditorMatrixMultipleTypes extends PropertyGrid
     if (!options.row.editingObj) return;
     const q = options.cellQuestion;
     if (options.columnName === this.getObjTypeName()) {
-      q.showOptionsCaption = false;
+      q.allowClear = false;
       q.choices = this.getChoices(obj);
       q.value = options.row.editingObj.getType();
     }
@@ -895,10 +939,15 @@ export class PropertyGridEditorMatrixTriggers extends PropertyGridEditorMatrixMu
   protected getChoices(obj: Base): Array<any> {
     return this.getAvailableTriggers().map((tr) => { return { value: tr.name, text: editorLocalization.getTriggerName(tr.name) }; });
   }
+  onUpdateQuestionCssClasses(obj: Base, options: any): void {
+    super.onUpdateQuestionCssClasses(obj, options);
+    options.cssClasses.root += " spg-table--triggers";
+  }
 }
 
 PropertyGridEditorCollection.register(new PropertyGridEditorMatrixItemValues());
 PropertyGridEditorCollection.register(new PropertyGridEditorMatrixRateValues());
+PropertyGridEditorCollection.register(new PropertyGridEditorMatrixCustomLabels());
 PropertyGridEditorCollection.register(new PropertyGridEditorMatrixColumns());
 PropertyGridEditorCollection.register(new PropertyGridEditorMatrixPages());
 PropertyGridEditorCollection.register(

@@ -15,6 +15,7 @@
           v-if="!!element.hasTitle"
           :is="'survey-element-title'"
           :element="element"
+          :renderActions="false"
       />
       <div v-else :class="model.cssCollapsedHiddenTitle">
         <span class="svc-fake-title">{{ element.name }}</span>
@@ -132,7 +133,7 @@ const root = ref();
 
 const model = useCreatorModel(
   () => props.createModel(),
-  [() => props.componentName, () => props.componentData],
+  [() => props.componentName, () => props.componentData.data, () => props.componentData.element],
   (value) => {
     value.dispose();
   }

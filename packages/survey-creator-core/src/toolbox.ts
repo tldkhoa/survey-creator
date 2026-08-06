@@ -11,15 +11,17 @@ import {
   propertyArray,
   Question,
   Serializer,
-  SurveyModel,
   DragOrClickHelper,
-  PopupModel,
   CssClassBuilder,
   HashTable,
   surveyLocalization,
   ComputedUpdater,
   AnimationBoolean,
-  IAnimationConsumer
+  IAnimationConsumer,
+  VerticalResponsivityManager,
+  UpdateResponsivenessMode,
+  ILocalizableOwner,
+  LocalizableString
 } from "survey-core";
 import { SurveyCreatorModel, toolboxLocationType } from "./creator-base";
 import { editorLocalization, getLocString } from "./editorLocalization";
@@ -32,63 +34,66 @@ export type overflowBehaviorType = "hideInMenu" | "scroll";
 
 /**
  * A toolbox item configuration.
- * 
+ *
  * `IQuestionToolboxItem` objects are used in such Toolbox API methods as [`addItem(item, index)`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#addItem), [`replaceItem(item)`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#replaceItem), [`addSubitem(subitem, index)`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolboxitem#addSubitem), and others.
- * 
+ *
  * [Toolbox Customization](https://surveyjs.io/survey-creator/documentation/toolbox-customization (linkStyle))
  */
 export interface IQuestionToolboxItem extends IAction {
   /**
    * A toolbox item identifier.
-   * 
+   *
    * > Toolbox item names must be unique.
    */
   name: string;
   /**
    * An icon name.
-   * 
+   *
    * [UI Icons](https://surveyjs.io/form-library/documentation/icons (linkStyle))
    */
   iconName?: string;
   /**
    * A JSON object used to create a new question or panel when users click this toolbox item. It must contain the `type` property.
-   * 
+   *
    * [View Toolbox Customization Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-customization/ (linkStyle))
    */
   json: any;
   /**
    * A user-friendly toolbox item title.
    */
-  title: string;
+  title?: string;
   className?: string;
   /**
    * A toolbox item tooltip.
-   * 
+   *
    * If `tooltip` is undefined, the [`title`](#title) property value is used instead.
    */
   tooltip?: string;
   isCopied?: boolean;
   /**
    * A category to which this toolbox item belongs.
-   * 
+   *
    * Out-of-the-box categories include `"general"`, `"choice"`, `"text"`, `"containers"`, `"matrix"`, and `"misc"`.
-   * 
+   *
    * Default value: `"general"`
    */
   category?: string;
   /**
    * Specifies whether users can interact with the toolbox item.
-   * 
+   *
    * Default value: `true`
    */
   enabled?: boolean;
+  showInToolboxOnly?: boolean;
   getArea?: (el: HTMLElement) => HTMLElement;
   clearSubitems?(): void;
   addSubitem?(subitem: IQuestionToolboxItem, index: number): void;
   removeSubitem?(subitem: IQuestionToolboxItem | string): void;
+  propName?: string;
+  propValue?: any;
 }
 
-export interface IQuestionToolbox {
+export interface IQuestionToolbox extends ILocalizableOwner {
   toggleCategoryState(name: string);
 }
 
@@ -101,9 +106,22 @@ export interface IToolboxCategoryDefinition {
 export class QuestionToolboxCategory extends Base {
   constructor(private toolbox: IQuestionToolbox) {
     super();
+    this.createLocalizableString("title", this.toolbox);
+  }
+  public get locTitle(): LocalizableString { return this.getLocalizableString("title"); }
+  public get title(): string {
+    return this.locTitle.text;
+  }
+  public set title(val: string) {
+    this.setLocalizableStringText("title", val);
   }
   @property() name: string;
-  @property() title: string;
+  protected onPropertyValueChanged(name: string, oldValue: any, newValue: any): void {
+    super.onPropertyValueChanged(name, oldValue, newValue);
+    if (name === "name") {
+      this.locTitle.localizationName = newValue ? "toolboxCategories." + newValue : "";
+    }
+  }
   @propertyArray() items: Array<QuestionToolboxItem>;
   @property({ defaultValue: false }) collapsedValue: boolean;
   @property({ defaultValue: false }) forceExpand: boolean;
@@ -129,14 +147,24 @@ export class QuestionToolboxCategory extends Base {
     }
   }
 }
+function getLocalizedToolboxItemName(str: string, item: IQuestionToolboxItem): string {
+  if (!!str) return str;
+  if (item.propName) {
+    return editorLocalization.getPropertyValueInEditor(item.propName, item.propValue);
+  }
+  return editorLocalization.getString("qt." + item.id);
+}
 /**
  * A toolbox item instance.
- * 
+ *
  * An object of this class is returned by the `QuestionToolbox`'s [`getItemByName(name)`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#getItemByName) method.
  */
 export class QuestionToolboxItem extends Action implements IQuestionToolboxItem {
   public propName: string;
   public propValue: string;
+  public showInToolboxOnly: boolean = false;
+  public needDefaultSubitem: boolean = undefined;
+  @property() isDisabledByRestriction: boolean;
   static getItemClassNames(iconName?: string): string {
     return new CssClassBuilder()
       .append("svc-toolbox__item")
@@ -146,10 +174,9 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   }
   constructor(private item: IQuestionToolboxItem) {
     super(item);
-    if (!this.id) {
-      this.id = this.name;
-    }
-
+    this.locTitle.onGetTextCallback = (str: string): string => getLocalizedToolboxItemName(str, this);
+    this.showInToolboxOnly = item.showInToolboxOnly === true;
+    this.locStrsChanged();
     const originalCss = this.css;
     this.css = new ComputedUpdater(() => {
       return new CssClassBuilder()
@@ -164,6 +191,7 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
         .toString();
     }) as any;
   }
+  elementId?: string;
   /**
    * A user-friendly toolbox item title.
    */
@@ -173,9 +201,12 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   public set title(val: string) {
     this.setTitle(val);
   }
+  protected getId(): string {
+    return super.getId() || this.name;
+  }
   /**
    * Specifies whether users can interact with the toolbox item.
-   * 
+   *
    * Default value: `true`
    */
   public get enabled(): boolean {
@@ -183,6 +214,10 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   }
   public set enabled(val: boolean) {
     this.setEnabled(val);
+  }
+  public getEnabled(): boolean {
+    if (this.isDisabledByRestriction) return false;
+    return super.getEnabled() !== false;
   }
   className: string;
 
@@ -194,34 +229,34 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   }
   /**
    * An icon name.
-   * 
+   *
    * [UI Icons](https://surveyjs.io/form-library/documentation/icons (linkStyle))
    */
   iconName: string;
   /**
    * A toolbox item identifier.
-   * 
+   *
    * > Toolbox item names must be unique.
    */
   name: string;
   /**
    * A JSON object used to create a new question or panel when users click this toolbox item. It must contain the `type` property.
-   * 
+   *
    * [View Toolbox Customization Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-customization/ (linkStyle))
    */
   json: any;
   /**
    * A toolbox item tooltip.
-   * 
+   *
    * If `tooltip` is undefined, the [`title`](#title) property value is used instead.
    */
   tooltip: string;
   isCopied: boolean;
   /**
    * A category to which this toolbox item belongs.
-   * 
+   *
    * Out-of-the-box categories include `"general"`, `"choice"`, `"text"`, `"containers"`, `"matrix"`, and `"misc"`.
-   * 
+   *
    * Default value: `"general"`
    */
   category: string;
@@ -244,12 +279,16 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   public hasText(text: string) {
     if (!text) return;
     const textLowerCase = text.toLowerCase();
-    return this.title.toLowerCase().indexOf(textLowerCase) >= 0 || this.name.toLowerCase().indexOf(textLowerCase) >= 0;
+    if (this.title.toLowerCase().indexOf(textLowerCase) >= 0 || this.name.toLowerCase().indexOf(textLowerCase) >= 0) return true;
+    if (this.items) {
+      return this.items.some(item => item.hasText(text));
+    }
+    return false;
   }
 
   /**
    * Finds a subitem with a specified name in the collection of subitems belonging to this toolbox item.
-   * 
+   *
    * [Manage Toolbox Subitems](https://surveyjs.io/survey-creator/documentation/toolbox-customization#manage-toolbox-subitems (linkStyle))
    * @param name A subitem [`name`](https://surveyjs.io/survey-creator/documentation/api-reference/iquestiontoolboxitem#name).
    * @returns A [`QuestionToolboxItem`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolboxitem) object that represents the subitem instance.
@@ -269,13 +308,14 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   }
   /**
    * Removes all subitems from this toolbox item.
-   * 
+   *
    * [Manage Toolbox Subitems](https://surveyjs.io/survey-creator/documentation/toolbox-customization#manage-toolbox-subitems (linkStyle))
    * @see removeSubitem
    * @see addSubitem
    */
   public clearSubitems(): void {
     if (this.hasSubItems) {
+      this.needDefaultSubitem = undefined;
       this.items = [];
       this.component = "";
       this.popupModel.dispose();
@@ -283,7 +323,7 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   }
   /**
    * Adds a subitem to this toolbox item.
-   * 
+   *
    * [Manage Toolbox Subitems](https://surveyjs.io/survey-creator/documentation/toolbox-customization#manage-toolbox-subitems (linkStyle))
    * @param subitem An [`IQuestionToolboxItem`](https://surveyjs.io/survey-creator/documentation/api-reference/iquestiontoolboxitem) object that represents a subitem configuration.
    * @param index *(Optional)* A zero-based index at which to insert the subitem. If you do not specify this parameter, the subitem is added to the end.
@@ -292,6 +332,7 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
    */
   public addSubitem(subitem: IQuestionToolboxItem, index: number = -1): void {
     if (!subitem) return;
+    this.needDefaultSubitem = undefined;
     const newItem: QuestionToolboxItem = new QuestionToolboxItem(subitem);
     newItem.iconName = "";
     if (!newItem.className) newItem.className = QuestionToolboxItem.getItemClassNames(newItem.iconName);
@@ -306,7 +347,7 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
   }
   /**
    * Removes a specific subitem from this toolbox item.
-   * 
+   *
    * [Manage Toolbox Subitems](https://surveyjs.io/survey-creator/documentation/toolbox-customization#manage-toolbox-subitems (linkStyle))
    * @param subitem A subitem [`name`](https://surveyjs.io/survey-creator/documentation/api-reference/iquestiontoolboxitem#name) or an [`IQuestionToolboxItem`](https://surveyjs.io/survey-creator/documentation/api-reference/iquestiontoolboxitem) object that represents a subitem configuration.
    * @see clearSubitems
@@ -314,7 +355,7 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
    */
   public removeSubitem(subitem: IQuestionToolboxItem | string): void {
     if (!this.hasSubItems || !subitem) return;
-
+    this.needDefaultSubitem = undefined;
     const id: string = (subitem as IQuestionToolboxItem)?.id || subitem as string;
     if (!id) return;
 
@@ -338,38 +379,38 @@ export class QuestionToolboxItem extends Action implements IQuestionToolboxItem 
 
 /**
  * An object that enables you to modify Survey Creator's Toolbox. To access this object, use the [`toolbox`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#toolbox) property on a Survey Creator instance:
- * 
+ *
  * ```js
  * const creatorOptions = { ... };
  * const creator = new SurveyCreator.SurveyCreator(creatorOptions);
  * creator.toolbox.settingName = "value";
- * 
+ *
  * // In modular applications:
  * import { SurveyCreatorModel } from "survey-creator-core";
- * 
+ *
  * const creatorOptions = { ... };
  * const creator = new SurveyCreatorModel(creatorOptions);
  * creator.toolbox.settingName = "value";
  * ```
- * 
+ *
  * [Toolbox Customization](https://surveyjs.io/survey-creator/documentation/toolbox-customization (linkStyle))
  */
 export class QuestionToolbox
   extends AdaptiveActionContainer<QuestionToolboxItem>
   implements IQuestionToolbox {
-  public static MINELEMENTCOUNT: number = 10;
+  public static MINELEMENTCOUNT = 10;
   static defaultIconName = "icon-default";
   static defaultItemComponent = "svc-toolbox-item";
   static defaultItemGroupComponent = "svc-toolbox-item-group";
   static defaultCategories = {
-    choice: ["radiogroup", "rating", "checkbox", "dropdown", "tagbox", "boolean", "file", "imagepicker", "ranking"],
+    choice: ["radiogroup", "rating", "slider", "checkbox", "dropdown", "tagbox", "boolean", "file", "imagepicker", "ranking"],
     text: ["text", "comment", "multipletext"],
     containers: ["panel", "paneldynamic"],
     matrix: ["matrix", "matrixdropdown", "matrixdynamic"],
     misc: ["html", "expression", "image", "signaturepad"]
-  }
+  };
   private _orderedQuestions = [
-    "radiogroup", "rating", "checkbox", "dropdown", "tagbox", "boolean", "file", "imagepicker", "ranking",
+    "radiogroup", "rating", "slider", "checkbox", "dropdown", "tagbox", "boolean", "file", "imagepicker", "ranking",
     "text", "comment", "multipletext",
     "panel", "paneldynamic",
     "matrix", "matrixdropdown", "matrixdynamic",
@@ -377,10 +418,6 @@ export class QuestionToolbox
   ];
   private _containerElementValue: HTMLElement;
   private _rootElementValue: HTMLElement;
-  private _scrollbarElement: HTMLElement;
-  private _containerBodyElement: HTMLElement;
-  private _scrollbarSizerElement: HTMLElement;
-  private _containerBodyResizeObserver: ResizeObserver;
   public presetDefaultItems: Array<IQuestionToolboxItem>;
 
   public get itemSelector(): string {
@@ -390,6 +427,7 @@ export class QuestionToolbox
     return ".sv-scroll__scroller";
   }
 
+  public static defaultQuestionJsonCache: { [name: string]: any } | undefined;
   public static getQuestionDefaultSettings(questionType: string): any {
     if (!settings.toolbox || !settings.toolbox.defaultJSON) return undefined;
     return settings.toolbox.defaultJSON[questionType];
@@ -418,7 +456,7 @@ export class QuestionToolbox
   //koItems = ko.observableArray();
   /**
    * Contains toolbox categories and allows you to modify them.
-   * 
+   *
    * [View Demo](https://surveyjs.io/Examples/Survey-Creator?id=toolboxcategories (linkStyle))
    * @see defineCategories
    * @see showCategoryTitles
@@ -426,7 +464,7 @@ export class QuestionToolbox
   @propertyArray() categories: Array<QuestionToolboxCategory>;
   /**
    * Gets or sets the currently expanded category. Applies only if [`allowExpandMultipleCategories`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#allowExpandMultipleCategories) and [`keepAllCategoriesExpanded`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#keepAllCategoriesExpanded) are `false` and [`showCategoryTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#showCategoryTitles) is `true`.
-   * 
+   *
    * Default value: `""`
    * @see expandCategory
    * @see collapseCategory
@@ -437,7 +475,7 @@ export class QuestionToolbox
       target.onActiveCategoryChanged(val);
     }
   })
-  activeCategory: string;
+    activeCategory: string;
   @property({ defaultValue: false }) hasCategories: boolean;
   @property({ defaultValue: true }) canCollapseCategories: boolean;
 
@@ -445,13 +483,13 @@ export class QuestionToolbox
     if (overflowBehavior == "scroll" && this.creator && !this.creator.isTouch ||
       this.creator && this.creator.toolboxLocation === "sidebar") {
       this.isResponsivenessDisabled = true;
-      this.updateCallback && this.updateCallback(true);
+      this.raiseUpdate({ updateResponsivenessMode: UpdateResponsivenessMode.Hard });
       return;
     }
     if (this.hasCategories && this.showCategoryTitles) {
       if (isCompact) {
         this.isResponsivenessDisabled = false;
-        this.raiseUpdate(true);
+        this.raiseUpdate({ updateResponsivenessMode: UpdateResponsivenessMode.Hard });
       } else {
         this.isResponsivenessDisabled = true;
         this.setActionsMode("large");
@@ -459,7 +497,7 @@ export class QuestionToolbox
       return;
     }
     this.isResponsivenessDisabled = false;
-    this.raiseUpdate(true);
+    this.raiseUpdate({ updateResponsivenessMode: UpdateResponsivenessMode.Hard });
   }
   /**
    * Indicates whether the Toolbox is currently in [compact mode](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#forceCompact).
@@ -514,9 +552,9 @@ export class QuestionToolbox
   }) isFocused: boolean;
   /**
    * Specifies how the Toolbox behaves when it contains more items than can fit on the screen.
-   * 
+   *
    * Possible values:
-   * 
+   *
    * - `"scroll"` (default) - Enables scrolling to help users reach the items that do not fit on the screen.
    * - `"hideInMenu"` - Hides the overflow items in a three-dot menu.
    */
@@ -528,22 +566,21 @@ export class QuestionToolbox
   }) overflowBehavior: overflowBehaviorType;
   /**
    * Specifies whether the Toolbox should be in compact or full mode.
-   * 
+   *
    * Possible values:
-   * 
+   *
    * - `true` - Toolbox is always in compact mode.
    * - `false` - Toolbox is always in full mode.
    * - `undefined` (default) - Toolbox switches between the full and compact modes automatically based on available width.
-   * 
+   *
    * [View Toolbox Customization Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-customization/ (linkStyle))
    * @see isCompact
    */
   @property() forceCompact: boolean;
-  private categoriesTitles: HashTable<string> = {};
 
   /**
    * Specifies whether to display a search field that allows users to find question and panel types within the Toolbox.
-   * 
+   *
    * Default value: `true`
    */
   @property({
@@ -555,9 +592,9 @@ export class QuestionToolbox
 
   /**
    * Specifies whether toolbox items support subitems.
-   * 
+   *
    * Default value: `true`
-   * 
+   *
    * [Manage Toolbox Subitems](https://surveyjs.io/survey-creator/documentation/toolbox-customization#manage-toolbox-subitems (linkStyle))
    */
   @property({ defaultValue: true }) showSubitems: boolean;
@@ -582,11 +619,14 @@ export class QuestionToolbox
       iconName: "icon-search",
       iconSize: "auto",
       component: "sv-action-bar-item",
-      tooltip: surveyLocalization.getString("search"),
+      title: surveyLocalization.getString("ed.toolboxSearch"),
+      showTitle: false,
       action: () => {
+        if (!this.enabled) return;
         (this.rootElement.querySelector("input") as HTMLInputElement).focus();
         this.isFocused = true;
-      }
+      },
+      enabled: this.enabled
     });
     this.updateResponsiveness(this.isCompact, this.overflowBehavior);
     this.createDefaultItems(supportedQuestions, useDefaultCategories);
@@ -604,18 +644,20 @@ export class QuestionToolbox
 
     this.dotsItem.popupModel.horizontalPosition = "right";
     this.dotsItem.popupModel.verticalPosition = "top";
-    this.dragOrClickHelper = new DragOrClickHelper((pointerDownEvent: PointerEvent, currentTarget: HTMLElement, itemModel: any) => {
+    this.dragOrClickHelper = new DragOrClickHelper<IQuestionToolboxItem>((pointerDownEvent, _targets, itemModel) => {
+      if (!this.enabled) return;
       const json = this.creator.getJSONForNewElement(itemModel.json);
       this.dotsItem.popupModel.hide();
       this.creator?.onDragDropItemStart();
       this.dragDropHelper.startDragToolboxItem(pointerDownEvent, json, itemModel);
-    });
-    this.hiddenItemsListModel.onPointerDown = (pointerDownEvent: PointerEvent, item: any) => {
-      if (!this.creator.readOnly) {
+    }, false);
+    this.hiddenItemsListModel.onPointerDown = (pointerDownEvent: PointerEvent, item: IQuestionToolboxItem) => {
+      if (!this.creator.readOnly && this.enabled) {
         this.dragOrClickHelper.onPointerDown(pointerDownEvent, item);
       }
     };
     this.dotsItem.popupModel.cssClass += " svc-toolbox-popup svc-creator-popup";
+    this.dotsItem.data.locOwner = this.creator;
     this.hiddenItemsListModel.cssClasses = listComponentCss;
   }
   private getDefaultQuestionCategories() {
@@ -629,10 +671,6 @@ export class QuestionToolbox
       });
     });
     return questionCategoryMap;
-  }
-  private getCategoryTitle(name: string): string {
-    if (this.categoriesTitles[name]) return this.categoriesTitles[name];
-    return getLocString("toolboxCategories." + name);
   }
   private onActiveCategoryChanged(newValue: string) {
     const categories: Array<QuestionToolboxCategory> = this.categories;
@@ -680,11 +718,13 @@ export class QuestionToolbox
       .append("svc-toolbox--flyout-to-compact-running", this.isFlyoutToCompactRunning)
       .append("svc-toolbox--compact", this.isCompactRendered)
       .append("svc-toolbox--flyout", this.isCompact && this.isFocused)
-      .append("svc-toolbox--scrollable", this.overflowBehavior == "scroll").toString();
+      .append("svc-toolbox--scrollable", this.overflowBehavior == "scroll")
+      .append("svc-toolbox--disabled", !this.enabled)
+      .toString();
   }
   public setLocation(toolboxLocation: toolboxLocationType) {
     if (toolboxLocation === "sidebar") {
-      this.visibleActions.forEach((item) => (item.mode = "small"));
+      this.getVisibleActions().forEach((item) => (item.mode = "small"));
     } else {
       this.dotsItem.popupModel.horizontalPosition = this.creator.toolboxLocation == "right" ? "left" : "right";
     }
@@ -769,14 +809,10 @@ export class QuestionToolbox
   }
   private getOrCreateToolboxItem(item: IQuestionToolboxItem): QuestionToolboxItem {
     if (item instanceof QuestionToolboxItem) {
+      item.locTitle.owner = this.creator;
       return item;
     }
-    else {
-      item.iconName = item.iconName ? item.iconName : QuestionToolbox.defaultIconName;
-      const newItem = new QuestionToolboxItem(item);
-      this.createSubTypes(newItem);
-      return newItem;
-    }
+    return this.createActionCore(this, item) as QuestionToolboxItem;
   }
   private createSubTypes(parentItem: QuestionToolboxItem): void {
     let property = null;
@@ -789,20 +825,19 @@ export class QuestionToolbox
       newJson[propName] = ch;
       const newId = parentItem.id != ch ? ch : parentItem.id + "-default";
 
-      const innerItem = new QuestionToolboxItem({
+      const item = new QuestionToolboxItem({
         id: newId,
         name: newId,
-        title: editorLocalization.getPropertyValueInEditor(propName, ch),
         className: QuestionToolboxItem.getItemClassNames() + " svc-toolbox__item-subtype",
         json: newJson,
         iconName: null,
         category: null,
         isCopied: false,
-        component: QuestionToolbox.defaultItemComponent
+        component: QuestionToolbox.defaultItemComponent,
+        propName: propName,
+        propValue: ch
       });
-      innerItem.propName = propName;
-      innerItem.propValue = ch;
-      return innerItem;
+      return item;
     });
     if (newItems) {
       parentItem.addSubitems(newItems);
@@ -810,6 +845,8 @@ export class QuestionToolbox
   }
   /**
    * Adds a new item to the Toolbox.
+   *
+   * [View Demo](https://surveyjs.io/survey-creator/examples/page-break-and-page-merge/ (linkStyle))
    * @param item A [toolbox item configuration](https://surveyjs.io/survey-creator/documentation/api-reference/iquestiontoolboxitem).
    * @param index *(Optional)* A zero-based index at which to insert the item. If you do not specify this parameter, the item is added to the end.
    * @see removeItem
@@ -817,7 +854,6 @@ export class QuestionToolbox
    * @see items
    */
   public addItem(item: IQuestionToolboxItem, index?: number) {
-    this.correctItem(item);
     const action = this.getOrCreateToolboxItem(item);
     if (index === undefined) {
       this.actions.push(action);
@@ -826,9 +862,14 @@ export class QuestionToolbox
     }
     this.onItemsChanged();
   }
-  private correctItem(item: IQuestionToolboxItem) {
-    if (!item.title) item.title = item.name;
-    if (!item.tooltip) item.tooltip = item.title;
+  protected createActionCore(owner: Base, item: IAction): Action {
+    item.iconName = item.iconName || QuestionToolbox.defaultIconName;
+    const newItem = new QuestionToolboxItem(item as IQuestionToolboxItem);
+    newItem.locTitle.owner = this.creator;
+    if (owner === this) {
+      this.createSubTypes(newItem);
+    }
+    return newItem;
   }
   private get dragDropHelper(): DragDropSurveyElements {
     return this.creator.dragDropSurveyElements;
@@ -839,7 +880,6 @@ export class QuestionToolbox
    * @see addItem
    */
   public replaceItem(item: IQuestionToolboxItem): boolean {
-    this.correctItem(item);
     const index: number = this.indexOf(item.name);
     if (index < 0) return;
     this.actions[index] = this.getOrCreateToolboxItem(item);
@@ -879,6 +919,8 @@ export class QuestionToolbox
   }
   /**
    * Returns a [toolbox item](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolboxitem) with a specified name.
+   *
+   * [View Toolbox Customization Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-customization/ (linkStyle))
    * @param name A toolbox item's [`name`](https://surveyjs.io/survey-creator/documentation/api-reference/iquestiontoolboxitem#name).
    * @returns A toolbox item or `null` if a toolbox item with the specified name isn't found.
    */
@@ -889,10 +931,12 @@ export class QuestionToolbox
   }
   /**
    * Specifies whether more than one category can be in the expanded state at a time. Applies only if [`showCategoryTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#showCategoryTitles) is `true`.
-   * 
+   *
    * If this property is `false`, the currently expanded category collapses when a user expands another category.
-   * 
+   *
    * Default value: `false`
+   *
+   * [View Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-categories/ (linkStyle))
    * @see keepAllCategoriesExpanded
    */
   public get allowExpandMultipleCategories(): boolean {
@@ -904,6 +948,8 @@ export class QuestionToolbox
   }
   /**
    * Specifies whether to expand all categories without the capability to collapse any of them. Applies only if [`showCategoryTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#showCategoryTitles) is `true`.
+   *
+   * [View Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-categories/ (linkStyle))
    * @see allowExpandMultipleCategories
    */
   public get keepAllCategoriesExpanded(): boolean {
@@ -919,8 +965,10 @@ export class QuestionToolbox
    * Specifies whether to display category titles in the Toolbox.
    *
    * Default value: `false`
-   * 
-   * If this property is disabled, the Toolbox hides the titles but continues to display horizontal lines that divide categories. To remove these lines as well, call the [`removeCategories()`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#removeCategories) method.
+   *
+   * [View Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-categories/ (linkStyle))
+   *
+   * > If this property is disabled, the Toolbox hides the titles but continues to display horizontal lines that divide categories. To remove these lines as well, call the [`removeCategories()`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#removeCategories) method.
    * @see allowExpandMultipleCategories
    * @see keepAllCategoriesExpanded
    */
@@ -933,31 +981,12 @@ export class QuestionToolbox
   }
   public updateTitles(): void {
     this.actions.forEach(action => {
-      this.updateToolboxItemTitle(action);
+      action.locStrsChanged();
     });
     if (Array.isArray(this.categories)) {
       this.categories.forEach(category => {
-        category.title = this.getCategoryTitle(category.name);
+        category.locStrsChanged();
       });
-    }
-  }
-  private updateToolboxItemTitle(item: QuestionToolboxItem): void {
-    this.updateActionTitle(item);
-    this.updateActionTitle(item.innerItem);
-    if (!Array.isArray(item.items)) return;
-    item.items.forEach(subItem => {
-      const propName = subItem.propName;
-      const propValue = subItem.propValue;
-      if (!!propName && !!propValue) {
-        subItem.title = editorLocalization.getPropertyValueInEditor(propName, propValue);
-      }
-    });
-  }
-  private updateActionTitle(action: IAction): void {
-    const newTitle = editorLocalization.getString("qt." + action.id);
-    if (!!newTitle && newTitle !== action.id) {
-      action.title = newTitle;
-      action.tooltip = newTitle;
     }
   }
   private updateCategoriesState() {
@@ -1000,11 +1029,11 @@ export class QuestionToolbox
   }
   /**
    * Defines toolbox categories from scratch.
-   * 
+   *
    * This method accepts an array of objects as the `categories` parameter. Each object defines a single category and lists items included into it. Unlisted items can be collected in the Misc category if you pass `true` as the `displayMisc` parameter. Optionally, you can override display titles for individual items.
-   * 
+   *
    * The following code defines two toolbox categories: Dropdowns and Text Input. Items that do not fall into either category are collected in Misc. The `"comment"` item has a custom display title.
-   * 
+   *
    * ```
    * creator.toolbox.defineCategories([{
    *   category: "Dropdowns",
@@ -1021,7 +1050,7 @@ export class QuestionToolbox
    *   ]
    * }], true);
    * ```
-   * 
+   *
    * [View Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-categories/ (linkStyle))
    * @param categories An array of new categories.
    * @param displayMisc Pass `true` if you want to collect unlisted toolbox items in the Misc category. Default value: `false`.
@@ -1050,11 +1079,11 @@ export class QuestionToolbox
         }
       });
     }
-    this.categoriesTitles = {};
+    const categoriesTitles: { [key: string]: string } = {};
     const actionList = new Array<IQuestionToolboxItem>();
     categories.forEach(category => {
       if (!!category.category && !!category.title) {
-        this.categoriesTitles[category.category] = category.title;
+        categoriesTitles[category.category] = category.title;
       }
       if (!Array.isArray(category.items)) return;
       category.items.forEach(obj => {
@@ -1087,11 +1116,13 @@ export class QuestionToolbox
       });
     }
     this.setItems(actionList);
-    this.onItemsChanged(false);
+    this.onItemsChanged(false, categoriesTitles);
   }
 
   /**
    * Removes all categories from the Toolbox.
+   *
+   * [View Toolbox Customization Demo](https://surveyjs.io/survey-creator/examples/survey-toolbox-customization/ (linkStyle))
    */
   public removeCategories() {
     const allTypes: string[] = ElementFactory.Instance.getAllToolboxTypes();
@@ -1111,7 +1142,7 @@ export class QuestionToolbox
   }
   /**
    * Expands a category with a specified name. Applies only if [`showCategoryTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#showCategoryTitles) is `true`.
-   * 
+   *
    * If [`allowExpandMultipleCategories`](https://surveyjs.io/survey-creator/documentation/api-reference/questiontoolbox#allowExpandMultipleCategories) is `false`, all other categories become collapsed.
    * @param categoryName A category name. Out-of-the-box category names include `"general"`, `"choice"`, `"text"`, `"containers"`, `"matrix"`, and `"misc"`.
    * @see collapseCategory
@@ -1154,6 +1185,14 @@ export class QuestionToolbox
   public collapseAllCategories() {
     this.expandCollapseAllCategories(true);
   }
+  @property({
+    defaultValue: true,
+    onSet: (val: boolean, target: QuestionToolbox) => {
+      target.items.forEach(i => i.enabled = val);
+      target.searchManager.enabled = val;
+      target.searchItem.enabled = val;
+    }
+  }) enabled: boolean;
   private expandCollapseAllCategories(isCollapsed: boolean) {
     const categories = this.categories;
     for (var i = 0; i < categories.length; i++) {
@@ -1168,12 +1207,12 @@ export class QuestionToolbox
     }
     return null;
   }
-  protected onItemsChanged(changeActions: boolean = true) {
-    var categories = new Array<QuestionToolboxCategory>();
-    var categoriesHash = {};
-    var prevActiveCategory = this.activeCategory;
-    for (let i = 0; i < this.actions.length; i++) {
-      const item = this.actions[i];
+
+  private createCategoriesFromItems(items: Array<QuestionToolboxItem>, categoriesTitles?: { [key: string]: string }) {
+    const categories = new Array<QuestionToolboxCategory>();
+    const categoriesHash = {};
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
       item.innerItem.action = () => {
         this.creator.clickToolboxItem((<any>item).json);
       };
@@ -1182,17 +1221,28 @@ export class QuestionToolbox
       if (!categoriesHash[categoryName]) {
         const category = this.createCategory();
         category.name = categoryName;
-        category.title = this.getCategoryTitle(categoryName);
-        category.collapsed = categoryName !== prevActiveCategory && !this.keepAllCategoriesExpanded;
+        const categoryTitle = categoriesTitles ? categoriesTitles[categoryName] : undefined;
+        if (categoryTitle) {
+          category.title = categoryTitle;
+        }
         categoriesHash[categoryName] = category;
         categories.push(category);
       }
       categoriesHash[categoryName].items.push(item);
     }
+    return categories;
+  }
+  protected onItemsChanged(changeActions: boolean = true, categoriesTitles?: { [key: string]: string }) {
+    const categories = this.createCategoriesFromItems(this.actions, categoriesTitles);
     this.categories = categories;
+    let prevActiveCategory;
+    this.categories.forEach((category) => {
+      category.collapsed = category.name !== this.activeCategory && !this.keepAllCategoriesExpanded;
+      if (category.name === this.activeCategory) prevActiveCategory = category.name;
+    });
     if (!this.keepAllCategoriesExpanded) {
       if (!this.allowExpandMultipleCategories) {
-        if (prevActiveCategory && categoriesHash[prevActiveCategory]) {
+        if (prevActiveCategory) {
           this.activeCategory = prevActiveCategory;
         } else {
           this.activeCategory = categories.length > 0 ? categories[0].name : "";
@@ -1217,6 +1267,12 @@ export class QuestionToolbox
   }
   protected createCategory(): QuestionToolboxCategory {
     return new QuestionToolboxCategory(this);
+  }
+  protected getRenderedActions(): Array<QuestionToolboxItem> {
+    const actions = this.actions;
+    if (actions.length === 1 && !!actions[0].iconName)
+      return actions;
+    return actions.concat([<QuestionToolboxItem>this.dotsItem]);
   }
   private indexOf(name: string) {
     for (var i = 0; i < this.actions.length; i++) {
@@ -1265,27 +1321,57 @@ export class QuestionToolbox
     }
     return res;
   }
+  public getDefaultCategories(): Array<QuestionToolboxCategory> {
+    const items = this.getDefaultItems(this.supportedQuestions, true, true, true);
+    const categories = this.createCategoriesFromItems(items);
+    return categories;
+  }
+
+  private actionsHash: { [index: string]: QuestionToolboxItem };
+  protected patchAction(action: QuestionToolboxItem) {
+    super.patchAction(action);
+    this.actionsHash = undefined;
+  }
+  public getActionById(name: string): QuestionToolboxItem {
+    if (!this.actionsHash) {
+      this.actionsHash = {};
+    }
+    let res = this.actionsHash[name];
+    if (!res) {
+      res = super.getActionById(name);
+      this.actionsHash[name] = res;
+    }
+    return res;
+  }
   private getDefaultQuestionItems(supportedQuestions: Array<string>, useDefaultCategories: boolean): Array<QuestionToolboxItem> {
     const res = [];
     const questions = this.getQuestionTypes(supportedQuestions);
     const defaultCategories = useDefaultCategories ? this.getDefaultQuestionCategories() : {};
 
+    const jsonCache = QuestionToolbox.defaultQuestionJsonCache;
     for (var i = 0; i < questions.length; i++) {
       const name = questions[i];
-      let question = ElementFactory.Instance.createElement(name, "q1");
-      if (!question) {
-        question = Serializer.createClass(name);
+      const defaultJson = QuestionToolbox.getQuestionDefaultSettings(name);
+      let json: any;
+      if (jsonCache && !defaultJson && name in jsonCache) {
+        json = { ...jsonCache[name] };
+      } else {
+        let question = (!defaultJson ? <Question>ElementFactory.Instance.createElement(name, "q1") : undefined) || Serializer.createClass(name);
+        if (!!defaultJson) {
+          question.fromJSON(defaultJson);
+        }
+        json = question.toJSON();
+        json.type = name;
+        delete json.name;
+        if (jsonCache && !defaultJson) {
+          jsonCache[name] = { ...json };
+        }
       }
-      const json = this.getQuestionJSON(question);
-      delete json.name;
-      const title = editorLocalization.getString("qt." + name);
       const iconName = "icon-" + name;
       const item: IQuestionToolboxItem = {
         id: name,
         name: name,
         iconName: iconName,
-        title: title,
-        tooltip: title,
         className: QuestionToolboxItem.getItemClassNames(iconName),
         json: json,
         isCopied: false,
@@ -1341,23 +1427,22 @@ export class QuestionToolbox
   private createToolboxItemFromJSON(json: any): QuestionToolboxItem {
     if (json.showInToolbox === false || json.internal === true || !json.name) return undefined;
     const iconName: string = json.iconName ? json.iconName : QuestionToolbox.defaultIconName;
-    let title: string = editorLocalization.getString("qt." + json.name);
-    if (!title || title == json.name) {
-      title = this.getTitleFromJsonTitle(json.title, json.name);
-    }
-    if (!title) {
-      title = json.name;
-    }
+    let title: string = typeof json.title === "string" ? json.title : undefined;
     var elementJson = json.defaultJSON ? JSON.parse(JSON.stringify(json.defaultJSON)) : {};
     if (!elementJson.type) {
       elementJson.type = json.name;
     }
     delete elementJson.name;
     var category = json.category ? json.category : "";
+    const titles = typeof json.title === "object" ? json.title : undefined;
+    if (!!titles) {
+      title = undefined;
+    }
     const item: IQuestionToolboxItem = <any>new Action(<any>{
       id: json.name,
       name: json.name,
       iconName: iconName,
+      titles: titles,
       title: title,
       tooltip: title,
       className: QuestionToolboxItem.getItemClassNames(iconName),
@@ -1365,19 +1450,8 @@ export class QuestionToolbox
       isCopied: false,
       category: category
     });
-    return this.getOrCreateToolboxItem(item);
-  }
-  private getTitleFromJsonTitle(title: any, name: string): string {
-    if (!title) return title;
-    if (typeof title === "string") return title;
-    if (typeof title !== "object") return title;
-    for (let key in title) {
-      const loc = editorLocalization.locales[key];
-      if (title[key] && loc && loc.qt) {
-        loc.qt[name] = title[key];
-      }
-    }
-    return editorLocalization.getString("qt." + name);
+    const res = this.getOrCreateToolboxItem(item);
+    return res;
   }
   private getQuestionJSON(question: any): any {
     var json = new JsonObject().toJsonObject(question);
@@ -1414,6 +1488,17 @@ export class QuestionToolbox
         questions.push(name);
     }
     return questions;
+  }
+  public createResponsivityManager(container: HTMLDivElement): VerticalResponsivityManager {
+    return new VerticalResponsivityManager(container, this);
+  }
+  public afterRender(container: HTMLDivElement) {
+    this.setRootElement(container);
+    this.initResponsivityManager(this.containerElement as HTMLDivElement);
+  }
+  public beforeDestroy() {
+    this.setRootElement(undefined);
+    this.resetResponsivityManager();
   }
   //public dispose(): void { } Don't we need to dispose toolbox?
 }

@@ -14,7 +14,7 @@ export class PropertyGridViewModel extends Base {
   public prevSelectionAction: Action;
   public objectSelectionAction: MenuButton;
   public searchManager = new SearchManagerPropertyGrid();
-  public onNewSurveyCreatedCallback: () => void;
+  public onNewSurveyCreatedCallback: (survey: SurveyModel) => void;
   private selectorPopupModel: PopupModel;
 
   @property() hasPrev: boolean;
@@ -57,6 +57,9 @@ export class PropertyGridViewModel extends Base {
   public set survey(val: SurveyModel) {
     this.setPropertyValue("survey", val);
   }
+  public setObject(obj: any) {
+    this.propertyGridModel.obj = obj;
+  }
   public get rootCss(): string {
     return new CssClassBuilder()
       .append("spg-container")
@@ -88,6 +91,9 @@ export class PropertyGridViewModel extends Base {
   }
   private onNewSurveyCreated() {
     this.survey = this.propertyGridModel.survey;
+    if (!this.survey.rootElement) {
+      this.survey.rootElement = this.creator.rootElement;
+    }
     this.searchManager.setSurvey(this.survey);
     if (!!this.survey) {
       this.survey.onValueChanged.add((sender: SurveyModel, options: any) => {
@@ -96,22 +102,22 @@ export class PropertyGridViewModel extends Base {
         }
       });
     }
-    if(this.onNewSurveyCreatedCallback) {
-      this.onNewSurveyCreatedCallback();
+    if (this.onNewSurveyCreatedCallback) {
+      this.onNewSurveyCreatedCallback(this.survey);
     }
   }
   private updateTitle() {
     let titleName = this.getTitle();
     this.selectedElementName = titleName;
     this.objectSelectionAction.tooltip = titleName;
-    if(!this.propertyGridModel.showOneCategoryInPropertyGrid) {
+    if (!this.propertyGridModel.showOneCategoryInPropertyGrid) {
       this.objectSelectionAction.title = titleName;
     }
   }
   private getTitle(): string {
     var obj = this.getSelectedObj();
     if (!obj) return "";
-    var displayName = SurveyHelper.getObjectName(obj, this.propertyGridModel.options.useElementTitles || this.propertyGridModel.options.showObjectTitles);
+    var displayName = SurveyHelper.getObjectName(obj, this.propertyGridModel.options.useElementTitles);
     return this.propertyGridModel.options.getObjectDisplayName(obj, "property-grid-header:selected-element", "property-grid-title", displayName);
   }
   private getSelectedObj(): any {

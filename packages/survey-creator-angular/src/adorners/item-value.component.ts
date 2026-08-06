@@ -13,7 +13,7 @@ import { CreatorModelComponent } from "../creator-model.component";
 export class ItemValueDesignerComponent extends CreatorModelComponent<ItemValueWrapperViewModel> implements AfterViewInit {
   @Input() componentName!: string;
   @Input() componentData!: any;
-  @ViewChild("container", { read: ElementRef }) container!: ElementRef<HTMLDivElement>
+  @ViewChild("container", { read: ElementRef }) container!: ElementRef<HTMLDivElement>;
   public adorner!: ItemValueWrapperViewModel;
   private prevItem!: ItemValue;
   private get creator(): SurveyCreatorModel {
@@ -28,6 +28,30 @@ export class ItemValueDesignerComponent extends CreatorModelComponent<ItemValueW
   public onBlur(event: any) {
     this.adorner.onFocusOut(event);
   }
+  public getPanelComponentName(panel: PanelModel): string {
+    const survey = this.creator.survey;
+    if (!!survey) {
+      const name = survey.getElementWrapperComponentName(panel);
+      if (!!name) {
+        return name;
+      }
+    }
+    return "panel";
+  }
+  public getPanelComponentData(panel: PanelModel): any {
+    const survey = this.creator.survey;
+    let data: any;
+    if (!!survey) {
+      data = survey.getElementWrapperComponentData(panel);
+    }
+    return {
+      componentName: "panel",
+      componentData: {
+        model: panel,
+        data: data
+      }
+    };
+  }
 
   private setupContainer() {
     if (this.item && this.container?.nativeElement) {
@@ -35,7 +59,7 @@ export class ItemValueDesignerComponent extends CreatorModelComponent<ItemValueW
     }
   }
   private cleanContainer(item: ItemValue) {
-    if(!!item) {
+    if (!!item) {
       item.setRootElement(undefined as any);
     }
   }
@@ -43,7 +67,7 @@ export class ItemValueDesignerComponent extends CreatorModelComponent<ItemValueW
   protected createModel(): void {
     if (this.componentData) {
       this.adorner = new ItemValueWrapperViewModel(this.creator, this.question, this.item);
-      if(this.prevItem !== this.item) {
+      if (this.prevItem !== this.item) {
         this.setupContainer();
         this.cleanContainer(this.prevItem);
         this.prevItem = this.item;

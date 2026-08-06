@@ -9,6 +9,7 @@ import { PageAdorner } from "../../src/components/page";
 import { QuestionAdornerViewModel } from "../../src/components/question";
 import { TabDesignerViewModel } from "../../src/components/tabs/designer";
 import { TabControlModel } from "../../src/components/side-bar/tab-control-model";
+import { send } from "process";
 export * from "../../src/property-grid/matrices";
 
 test("Survey/page title/description placeholders text", () => {
@@ -67,8 +68,7 @@ test("StringEditorViewModelBase maxLength", () => {
     survey = new SurveyModel({});
     editor = new StringEditorViewModelBase(survey.locTitle, null);
     expect(editor.maxLength).toBe(4);
-  }
-  finally {
+  } finally {
     Serializer.findProperty("survey", "title").maxLength = -1;
   }
 });
@@ -118,7 +118,7 @@ test("StringEditorViewModelBase page title placeholder", () => {
 test("StringEditorViewModelBase page title placeholder for started page", () => {
   const creator = new CreatorTester();
   creator.JSON = {
-    firstPageIsStarted: true,
+    firstPageIsStartPage: true,
     pages: [
       { elements: [{ type: "text" }] },
       { elements: [{ type: "text" }] }
@@ -474,6 +474,46 @@ test("check pages animation", () => {
   expect(options.deletedItems).toEqual([]);
   expect(options.mergedItems).toEqual([p1, p2]);
 });
+test("Do not send notification on animation onCompareArrays arrays, Bug#6966", () => {
+  const creator = new CreatorTester();
+  creator.expandCollapseButtonVisibility = "onhover";
+  creator.JSON = {
+    "pages": [
+      {
+        "name": "page1",
+        title: "Test page",
+        "elements": [
+          {
+            "type": "text",
+            "name": "question1"
+          }
+        ]
+      },
+      {
+        "name": "page2",
+        "elements": [
+          {
+            "type": "panel",
+            "name": "panel1"
+          }
+        ]
+      }
+    ]
+  };
+
+  const designer = new TabDesignerViewModel(creator);
+  const [p1, p2] = creator.survey.pages;
+  const animationOptions = designer["getPagesAnimationOptions"]() as Required<IAnimationGroupConsumer<PageModel>>;
+  let counter = 0;
+  creator.onModified.add((sender, options) => {
+    counter++;
+  });
+
+  p1["draggedFrom"] = 0;
+  let options = { deletedItems: [], reorderedItems: [{ item: p1, movedForward: true }, { item: p2, movedForward: false }], addedItems: [], mergedItems: [p2, p1] };
+  animationOptions.onCompareArrays(options);
+  expect(counter).toBe(0);
+});
 test("expand/collapse event - loading", () => {
   surveySettings.animationEnabled = false;
   const creator = new CreatorTester();
@@ -762,6 +802,26 @@ test("expand/collapse event and expand all", () => {
   expect(panelAdorner.collapsed).toBeFalsy();
 });
 
+test("Show property grid placeholder on removing all elements, #7409", () => {
+  const creator = new CreatorTester();
+  const designerPlugin = <TabDesignerPlugin>(
+    creator.getPlugin("designer")
+  );
+  creator.onModified.add((sender, options) => {
+    if (options.type === "OBJECT_DELETED" && creator.survey.pages.length === 0) {
+      designerPlugin.activateSidebar(true);
+    }
+  });
+  const placeHolderId = designerPlugin["propertyGridPlaceholderPage"].id;
+  expect(creator.sidebar.activePage).toBe(placeHolderId);
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
+  expect(creator.sidebar.activePage).not.toBe(placeHolderId);
+  const question = creator.survey.getQuestionByName("q1");
+  creator.deleteElement(question);
+  expect(creator.survey.pages).toHaveLength(0);
+  expect(creator.sidebar.activePage).toBe(placeHolderId);
+});
+
 test("expand/collapse methods", () => {
   surveySettings.animationEnabled = false;
   const creator = new CreatorTester();
@@ -827,4 +887,9 @@ test("Create topToolbar on request and setup it, Bug#6665", () => {
   const topToolbar = tabBar.topToolbar;
   expect(tabBar.isTopToolbarCreated).toBeTruthy();
   expect(topToolbar.actions.length > 3).toBeTruthy();
+});
+test("Sidebar collapse/expand with button", () => {
+  const creator = new CreatorTester();
+  const tabControlModelValue = new TabControlModel(creator.sidebar);
+  expect(tabControlModelValue.expandCollapseAction.enabled).toBeTruthy();
 });

@@ -22,10 +22,10 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
     return ["creator", "locString"];
   }
   protected get locString(): LocalizableString {
-    return this.props.locStr.locStr;
+    return this.props.model.locStr;
   }
   protected get creator(): SurveyCreatorModel {
-    return this.props.locStr.creator;
+    return this.props.model.creator;
   }
   private get style(): any {
     return this.props.style;
@@ -40,7 +40,7 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
   }
   private onChangedHandler = (sender: any, options: any) => {
     this.setState({ changed: !!this.state && this.state.changed ? this.state.changed + 1 : 1 });
-  }
+  };
   public componentDidMount() {
     super.componentDidMount();
     if (!this.locString) return;
@@ -61,6 +61,7 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
     super.componentDidUpdate(prevProps, prevState);
     this.baseModel.setLocString(this.locString);
     this.baseModel.afterRender();
+    this.locString.onStringChanged.add(this.onChangedHandler);
   }
   public componentWillUnmount() {
     super.componentWillUnmount();
@@ -88,6 +89,9 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
   };
   private onCompositionEnd = (event: any) => {
     this.baseModel.onCompositionEnd(event.nativeEvent);
+  };
+  private onBeforeInput = (event: any) => {
+    this.baseModel.onBeforeInput(event);
   };
   private onInput = (event: any) => {
     this.baseModel.onInput(event.nativeEvent);
@@ -131,7 +135,7 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
     }
     let control = null;
     if (this.locString.hasHtml) {
-      if(this.htmlValue.__html !== this.locString.renderedHtml) {
+      if (this.htmlValue.__html !== this.locString.renderedHtml) {
         this.htmlValue = { __html: this.locString.renderedHtml };
       }
       control = (
@@ -144,6 +148,7 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
           aria-placeholder={this.placeholder}
           aria-label={this.placeholder || "content editable"}
           suppressContentEditableWarning={true}
+          tabIndex={this.baseModel.tabIndex}
           // style={this.style}
           dangerouslySetInnerHTML={this.htmlValue}
           onBlur={this.onBlur}
@@ -160,6 +165,7 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
           ref={this.svStringEditorRef}
           className="sv-string-editor"
           contentEditable={this.contentEditable}
+          tabIndex={this.baseModel.tabIndex}
           spellCheck={false}
           aria-placeholder={this.placeholder}
           aria-label={this.placeholder || "content editable"}
@@ -167,6 +173,7 @@ export class SurveyLocStringEditor extends CreatorModelElement<any, any> {
           // style={this.style}
           key={this.locString.renderedHtml}
           onBlur={this.onBlur}
+          onBeforeInput={this.onBeforeInput}
           onInput={this.onInput}
           onPaste={this.onPaste}
           onCompositionStart={this.onCompositionStart}

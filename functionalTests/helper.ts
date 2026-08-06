@@ -1,13 +1,13 @@
 import { Selector, ClientFunction } from "testcafe";
 
-export const url = "http://127.0.0.1:8080/testCafe/testcafe";
+export const url = "http://127.0.0.1:8080/test-pages/testcafe";
 // export const url =
 //     "http://127.0.0.1:7777/packages/survey-creator-knockout/example/index.html";
-export const urlByPage = "http://127.0.0.1:8080/testCafe/by-page";
-export const urlPreviewThemeSwitcher = "http://127.0.0.1:8080/testCafe/preview-theme-switcher";
-export const urlThemeForPreview = "http://127.0.0.1:8080/testCafe/theme-for-preview-option";
-export const urlDropdownCollapseView = "http://127.0.0.1:8080/testCafe/dropdown-collapse-view";
-export const urlLocalized_de = "http://127.0.0.1:8080/testCafe/testcafe_localized_ui";
+export const urlByPage = "http://127.0.0.1:8080/test-pages/by-page";
+export const urlPreviewThemeSwitcher = "http://127.0.0.1:8080/test-pages/preview-theme-switcher";
+export const urlThemeForPreview = "http://127.0.0.1:8080/test-pages/theme-for-preview-option";
+export const urlDropdownCollapseView = "http://127.0.0.1:8080/test-pages/dropdown-collapse-view";
+export const urlLocalized_de = "http://127.0.0.1:8080/test-pages/testcafe_localized_ui";
 
 export const base64image =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
@@ -43,11 +43,11 @@ export const getItemValueByIndex = ClientFunction((questionName, index) => {
 });
 
 export const handleShiftEnter = ClientFunction((selector: string) => {
-  document.querySelector(selector).addEventListener("keypress", function (e: any) {
+  (window as any).creator.rootElement.getRootNode().querySelector(selector).addEventListener("keypress", function (e: any) {
     if (e.charCode === 13 && e.shiftKey) {
-      var editorEl = document.querySelector(selector) as any;
+      var editorEl = (window as any).creator.rootElement.getRootNode().querySelector(selector) as any;
       var selection = window.getSelection() as any;
-      var range = document.createRange();
+      var range = (window as any).creator.rootElement.getRootNode().createRange();
 
       editorEl.innerHTML += "<div><br/></div>";
 
@@ -79,9 +79,9 @@ export const collapseButtonSelector = Selector(".sv-action-bar-item[title=\"Hide
 export const surveySettingsButtonSelector = Selector(".sv-action-bar-item[title=\"Survey settings\"]");
 export const themeSettingsButtonSelector = Selector(".sv-action-bar-item[title=\"Theme settings\"]");
 export const propertyGridSelector = Selector(".svc-side-bar__container");
-export const objectSelectorButton = Selector(".svc-side-bar__container-header #svd-grid-object-selector .sv-action-bar-item");
+export const objectSelectorButton = Selector(".svc-side-bar__container-header .sv-action--object-selector .sv-action-bar-item");
 export const objectSelectorPopup = Selector(".sv-popup.svc-object-selector .svc-list__container");
-export const selectedObjectTextSelector = ".svc-side-bar__container-header #svd-grid-object-selector .sv-action-bar-item__title";
+export const selectedObjectTextSelector = ".svc-side-bar__container-header .sv-action--object-selector .sv-action-bar-item__title";
 
 export const questions = Selector(".svc-question__content");
 export const questionToolbarActions = Selector(".svc-question__content--selected .svc-question__content-actions").filterVisible().find(".sv-action").filterVisible();
@@ -106,7 +106,7 @@ export const logicDetailButtonElement = Selector(".sl-table__detail-button").fil
 export const tableRulesSelector = Selector(".sl-table tbody .sl-table__row:not(.st-table__row--detail)").filterVisible();
 
 export function getTabbedMenuItemByText(text: "Designer" | "Preview" | "Logic" | "Translation" | "JSON Editor" | "Embed Survey" | "Miner Logik" | "Themes") {
-  return Selector(".svc-tabbed-menu-item-container .svc-tabbed-menu-item__text").withText(text).filterVisible();
+  return Selector(".svc-tabbed-menu-item-container .svc-tabbed-menu-item__text, .svc-tabbed-menu-item-container title").withText(text).filterVisible().parent();
 }
 export function getSelectOptionByText(text: string) {
   return Selector("option").withExactText(text).filterVisible();
@@ -182,7 +182,7 @@ export async function changeToolboxSearchEnabled(enabled: boolean) {
 
 export async function setDirRTL() {
   await ClientFunction(() => {
-    document.body.setAttribute("dir", "rtl");
+    (window as any).creator.rootElement.getRootNode().body.setAttribute("dir", "rtl");
   })();
 }
 
@@ -203,7 +203,7 @@ export async function setShowAddQuestionButton(newVal: boolean) {
 }
 export async function setAllowEditSurveyTitle(newVal: boolean) {
   await ClientFunction((newVal) => {
-    window["creator"].allowEditSurveyTitle = newVal;
+    window["creator"].showSurveyHeader = newVal;
   })(newVal);
 }
 export async function setExpandCollapseButtonVisibility(newVal: string) {

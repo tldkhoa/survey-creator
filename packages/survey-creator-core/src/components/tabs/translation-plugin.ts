@@ -19,7 +19,11 @@ export class TabTranslationPlugin implements ICreatorPlugin {
   private tabControlModel: TabControlModel;
 
   public model: Translation;
-
+  public static iconName = "icon-language";
+  private _machineTranslationFromLocale: string | undefined;
+  public get machineTranslationFromLocale(): string | undefined {
+    return this._machineTranslationFromLocale;
+  }
   public get showOneCategoryInPropertyGrid(): boolean {
     return this._showOneCategoryInPropertyGrid;
   }
@@ -40,15 +44,18 @@ export class TabTranslationPlugin implements ICreatorPlugin {
   }
 
   constructor(private creator: SurveyCreatorModel) {
-    creator.addTab({ name: "translation", plugin: this, iconName: "icon-language" });
     this.showOneCategoryInPropertyGrid = creator.showOneCategoryInPropertyGrid;
     this.tabControlModel = new TabControlModel(this.creator.sidebar);
     this.sidebarTab = this.creator.sidebar.addPage("translation");
-    this.sidebarTab.caption = editorLocalization.getString("ed.translationPropertyGridTitle");
+    this.sidebarTab.locTitleName = "ed.translationPropertyGridTitle";
     this.createActions().forEach(action => creator.toolbar.actions.push(action));
   }
   public activate(): void {
     this.model = new Translation(this.creator.survey, this.creator);
+    this.model.getMachineTranslationFromLocale = () => this._machineTranslationFromLocale;
+    this.model.setMachineTranslationFromLocale = (locale: string) => {
+      this._machineTranslationFromLocale = locale;
+    };
     this.updateSettingsSurvey();
     this.model.readOnly = this.creator.readOnly;
     this.model.translationStringVisibilityCallback = (obj: Base, propertyName: string, visible: boolean) => {
@@ -243,7 +250,7 @@ export class TabTranslationPlugin implements ICreatorPlugin {
       horizontalPosition: "center",
       cssClass: "svc-creator-popup",
       cssClasses: listComponentCss,
-    });
+    }, this.creator);
   }
   private createFilterStringsAction() {
     this.filterStringsAction = createDropdownActionModel({
@@ -260,7 +267,7 @@ export class TabTranslationPlugin implements ICreatorPlugin {
       horizontalPosition: "center",
       cssClass: "svc-creator-popup",
       cssClasses: listComponentCss,
-    });
+    }, this.creator);
   }
   private updateFilterStrigsAction(updateSelectedItem: boolean = false) {
     const title = this.getFilterStringsActionTitle();

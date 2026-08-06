@@ -14,7 +14,8 @@ import { creatorThemeModelPropertyGridDefinition } from "../../creator-theme/cre
 import { CreatorThemeModel } from "../../creator-theme/creator-theme-model";
 import { ICreatorTheme, PredefinedCreatorThemes } from "../../creator-theme/creator-themes";
 import { getPredefinedBackgoundColorsChoices, getPredefinedColorsItemValues } from "./themes";
-
+import { ComponentContainerModel } from "../component-container/component-container";
+import { ISurveyPropertyGridDefinition } from "../../question-editor/definition";
 export class TabDesignerPlugin implements ICreatorPlugin {
   public model: TabDesignerViewModel;
   public propertyGridViewModel: PropertyGridViewModel;
@@ -24,36 +25,49 @@ export class TabDesignerPlugin implements ICreatorPlugin {
   private toolboxTab: SidebarPageModel;
   private propertyGridPlaceholderPage: SidebarPageModel;
   private themeModel: CreatorThemeModel;
-  private themePropertyGrid: PropertyGridModel;
-  private themePropertyGridTab: SidebarPageModel;
+  private themePropertyGridViewModel: PropertyGridViewModel;
+  private settingsPropertyGridTab: SidebarPageModel;
   private surveySettingsAction: Action;
   private saveSurveyAction: Action;
   public previewAction: Action;
   private designerAction: Action;
   public designerStateManager: DesignerStateManager;
-  private tabControlModel: TabControlModel;
+  private tabControlModelValue: TabControlModel;
   private prevActivePage: string;
+
+  public get tabControlModel() {
+    return this.tabControlModelValue;
+  }
+
+  public static iconName = "icon-config";
 
   private get isSurveySelected(): boolean {
     return this.creator.isElementSelected(<any>this.creator.survey);
   }
   private get isSettingsActive(): boolean {
-    const activePage = this.creator.sidebar.activePage;
     return notShortCircuitAnd(this.creator.showSidebar,
       this.isSurveySelected,
-      activePage !== this.propertyGridPlaceholderPage.id);
+      !this.activePageIsPropertyGridPlaceholder,
+      this.activePageIsPropertyGrid);
   }
   private get activePageIsPropertyGrid(): boolean {
     return this.creator.sidebar.activePage === this.propertyGridTab.id;
+  }
+  private get activePageIsPropertyGridPlaceholder(): boolean {
+    return this.creator.sidebar.activePage === this.propertyGridPlaceholderPage.id;
   }
   private createSelectedUpdater() {
     return <any>new ComputedUpdater<boolean>(() => {
       return this.isSettingsActive;
     });
   }
-  private createVisibleUpdater() {
+  private createVisibleUpdater(additionalConditionFunc?: () => boolean) {
     return <any>new ComputedUpdater<boolean>(() => {
-      return this.creator.activeTab === "designer";
+      let additionalCondition = true;
+      if (!!additionalConditionFunc) {
+        additionalCondition = additionalConditionFunc();
+      }
+      return this.creator.activeTab === "designer" && additionalCondition;
     });
   }
   private updateTabControl() {
@@ -68,13 +82,10 @@ export class TabDesignerPlugin implements ICreatorPlugin {
   }
 
   private updateHeaderComponent() {
-    const activePage = this.creator.sidebar.activePage;
     if (this.showOneCategoryInPropertyGrid && this.activePageIsPropertyGrid) {
       this.creator.sidebar.header.componentName = "svc-side-bar-property-grid-header";
       this.creator.sidebar.header.componentData = this.propertyGridViewModel.objectSelectionAction;
-    } else if (this.showOneCategoryInPropertyGrid && (activePage === this.propertyGridPlaceholderPage.id
-      || activePage === this.themePropertyGridTab.id
-    )) {
+    } else if (this.showOneCategoryInPropertyGrid && !this.activePageIsPropertyGrid) {
       this.creator.sidebar.header.componentName = "svc-side-bar-header";
       this.creator.sidebar.header.componentData = this.creator.sidebar.header;
     } else {
@@ -83,9 +94,35 @@ export class TabDesignerPlugin implements ICreatorPlugin {
     }
   }
 
-  private updateActivePage() {
+  private appendPropertyGridSidebarHeaderActions(): void {
+    const onlyOnPropertyGridPage = () => this.activePageIsPropertyGrid;
+    const actions = this.creator.sidebar.header.toolbar.actions;
+    if (!!this.propertyGridViewModel.prevSelectionAction) {
+      this.propertyGridViewModel.prevSelectionAction.visible = this.createVisibleUpdater(onlyOnPropertyGridPage);
+      actions.push(this.propertyGridViewModel.prevSelectionAction);
+    }
+    if (!!this.propertyGridViewModel.nextSelectionAction) {
+      this.propertyGridViewModel.nextSelectionAction.visible = this.createVisibleUpdater(onlyOnPropertyGridPage);
+      actions.push(this.propertyGridViewModel.nextSelectionAction);
+    }
+    if (!!this.propertyGridViewModel.objectSelectionAction) {
+      this.propertyGridViewModel.objectSelectionAction.visible = this.createVisibleUpdater(onlyOnPropertyGridPage);
+      actions.push(this.propertyGridViewModel.objectSelectionAction);
+    }
+  }
+
+  public activateSidebar(showPlaceholder = false) {
+    this.updateActivePage(showPlaceholder);
+    this.updateTabControl();
+  }
+
+  public setSidebarEnabled(value: boolean) {
+    this.tabControlModel.expandCollapseAction.enabled = value;
+  }
+
+  private updateActivePage(showPlaceholder = true) {
     if (this.showOneCategoryInPropertyGrid) {
-      this.setActivePage(this.creator.survey.pageCount ? this.propertyGridTab.id : this.propertyGridPlaceholderPage.id);
+      this.setActivePage(this.creator.survey.pageCount || !showPlaceholder ? this.propertyGridTab.id : this.propertyGridPlaceholderPage.id);
     } else {
       this.setPropertyGridIsActivePage();
     }
@@ -121,11 +158,11 @@ export class TabDesignerPlugin implements ICreatorPlugin {
     this.creator.syncTheme(newTheme, this.themeModel.isLight);
   }
   private updatePredefinedColorChoices() {
-    this.themePropertyGrid.survey.getAllQuestions().forEach(question => {
-      if (question.name === "--sjs-special-background") {
+    this.themePropertyGridViewModel.survey.getAllQuestions().forEach(question => {
+      if (question.name === CreatorThemeModel.varColorUtilitySurface) {
         (question as any).choices = this.themeModel && this.themeModel.isLight ? getPredefinedBackgoundColorsChoices() : [];
       }
-      if (question.name === "--sjs-primary-background-500" || question.name === "--sjs-secondary-background-500") {
+      if (question.name === CreatorThemeModel.varColorProjectBrand || question.name === CreatorThemeModel.varColorProjectAccent) {
         (question as any).choices = getPredefinedColorsItemValues(this.themeModel.isLight === false ? "dark" : "light");
       }
     });
@@ -133,7 +170,8 @@ export class TabDesignerPlugin implements ICreatorPlugin {
   updateThemeSettings() {
     if (this.creator.showCreatorThemeSettings) {
       this.themeModel.loadTheme(this.creator.creatorTheme);
-      this.themePropertyGrid.obj = this.themeModel;
+      this.themePropertyGridViewModel.setObject(undefined);
+      this.themePropertyGridViewModel.setObject(this.themeModel);
     }
   }
   setTheme() {
@@ -142,28 +180,39 @@ export class TabDesignerPlugin implements ICreatorPlugin {
     }
   }
 
-  private createCreatorThemeSettingsPage(creator: SurveyCreatorModel) {
+  private createSettingsPropertyGridViewModel(id: string, definition: ISurveyPropertyGridDefinition, creator: SurveyCreatorModel) {
+    const propertyGrid = new PropertyGridModel(undefined, creator, definition);
+    propertyGrid.showOneCategoryInPropertyGrid = true;
+    propertyGrid.surveyInstanceCreatedArea = "designer-tab:creator-settings:" + id;
+    const propertyGridViewModel = new PropertyGridViewModel(propertyGrid, creator);
+    propertyGridViewModel.searchEnabled = false;
+    return propertyGridViewModel;
+  }
+
+  private createCreatorSettingsPage(creator: SurveyCreatorModel) {
     this.themeModel = new CreatorThemeModel();
-    this.themePropertyGrid = new PropertyGridModel(undefined, creator, creatorThemeModelPropertyGridDefinition);
-    this.themePropertyGrid.showOneCategoryInPropertyGrid = true;
-    this.themePropertyGrid.surveyInstanceCreatedArea = "designer-tab:creator-settings";
-    const themePropertyGridViewModel = new PropertyGridViewModel(this.themePropertyGrid, creator);
-    themePropertyGridViewModel.onNewSurveyCreatedCallback = () => {
-      this.onThemePropertyGridSurveyCreated();
+    this.themePropertyGridViewModel = this.createSettingsPropertyGridViewModel("theme", creatorThemeModelPropertyGridDefinition, creator);
+    this.themePropertyGridViewModel.onNewSurveyCreatedCallback = (survey) => {
+      this.onThemePropertyGridSurveyCreated(survey);
     };
-    themePropertyGridViewModel.searchEnabled = false;
-    this.themePropertyGridTab = this.creator.sidebar.addPage("creatorTheme", "svc-property-grid", themePropertyGridViewModel);
-    this.themePropertyGridTab.caption = editorLocalization.getString("ed.creatorSettingTitle");
-    this.themePropertyGridTab.activateCallback = () => {
+    const sidebarPageModelElements = [
+      { componentName: "svc-property-grid", componentData: { model: this.themePropertyGridViewModel } },
+    ];
+
+    const sidebarPageModel = new ComponentContainerModel();
+    sidebarPageModel.elements = sidebarPageModelElements;
+    this.settingsPropertyGridTab = this.creator.sidebar.addPage("creatorTheme", "svc-component-container", sidebarPageModel);
+    this.settingsPropertyGridTab.locTitleName = "ed.creatorSettingTitle";
+    this.settingsPropertyGridTab.activateCallback = () => {
       settingsAction.active = true;
     };
-    this.themePropertyGridTab.deactivateCallback = () => {
+    this.settingsPropertyGridTab.deactivateCallback = () => {
       settingsAction.active = false;
     };
     this.themeModel.onThemeSelected.add((sender, options) => {
       this.syncTheme(options.theme);
-      this.themePropertyGrid.survey.editingObj = undefined;
-      this.themePropertyGrid.survey.editingObj = sender;
+      this.themePropertyGridViewModel.survey.editingObj = undefined;
+      this.themePropertyGridViewModel.survey.editingObj = sender;
       this.updatePredefinedColorChoices();
       this.creator.onCreatorThemeSelected.fire(this.creator, options);
     });
@@ -178,6 +227,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
       iconName: "gear-24x24",
       iconSize: "auto",
       pressed: false,
+      visible: new ComputedUpdater(() => { return this.creator.showCreatorThemeSettings; }),
       action: () => {
         if (settingsAction.active) {
           this.closeCreatorThemeSettings();
@@ -188,8 +238,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
     });
     this.tabControlModel.bottomToolbar.setItems([settingsAction]);
   }
-  private onThemePropertyGridSurveyCreated() {
-    const survey = this.themePropertyGrid.survey;
+  private onThemePropertyGridSurveyCreated(survey: SurveyModel = null) {
     survey.css.root += " svc-creator-theme-settings";
     survey.onUpdatePanelCssClasses.add((_, options) => {
       options.cssClasses.panel.container += " spg-panel--group";
@@ -203,8 +252,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
   }
 
   constructor(private creator: SurveyCreatorModel) {
-    creator.addTab({ name: "designer", plugin: this, iconName: "icon-config" });
-    this.tabControlModel = new TabControlModel(this.creator.sidebar);
+    this.tabControlModelValue = new TabControlModel(this.creator.sidebar);
     this.tabControlModel.onTopToolbarItemCreated = (bar) => {
       this.setupPropertyGridTabActions(bar);
     };
@@ -217,24 +265,10 @@ export class TabDesignerPlugin implements ICreatorPlugin {
       this.updateTabControlActions();
     };
     this.propertyGridPlaceholderPage = this.creator.sidebar.addPage("propertyGridPlaceholder", "svc-property-grid-placeholder", this.propertyGridViewModel);
-    this.propertyGridPlaceholderPage.caption = editorLocalization.getString("ed.surveySettings");
+    this.propertyGridPlaceholderPage.locTitleName = "ed.surveySettings";
 
-    this.propertyGridTab = this.creator.sidebar.addPage("propertyGrid", "svc-property-grid", this.propertyGridViewModel, () => {
-      const result = [];
-      if (!!this.propertyGridViewModel.prevSelectionAction) {
-        this.propertyGridViewModel.prevSelectionAction.visible = this.createVisibleUpdater();
-        result.push(this.propertyGridViewModel.prevSelectionAction);
-      }
-      if (!!this.propertyGridViewModel.nextSelectionAction) {
-        this.propertyGridViewModel.nextSelectionAction.visible = this.createVisibleUpdater();
-        result.push(this.propertyGridViewModel.nextSelectionAction);
-      }
-      if (!!this.propertyGridViewModel.objectSelectionAction) {
-        this.propertyGridViewModel.objectSelectionAction.visible = this.createVisibleUpdater();
-        result.push(this.propertyGridViewModel.objectSelectionAction);
-      }
-      return result;
-    });
+    this.propertyGridTab = this.creator.sidebar.addPage("propertyGrid", "svc-property-grid", this.propertyGridViewModel);
+    this.appendPropertyGridSidebarHeaderActions();
 
     creator.onElementSelected.add((sender, options) => {
       if (this.showOneCategoryInPropertyGrid && this.creator.activeTab === "designer") {
@@ -243,15 +277,16 @@ export class TabDesignerPlugin implements ICreatorPlugin {
       }
     });
     this.toolboxTab = this.creator.sidebar.addPage("toolbox", "svc-toolbox", creator);
+    this.toolboxTab.locTitleName = "ed.toolbox";
 
     if (this.creator.showCreatorThemeSettings) {
-      this.createCreatorThemeSettingsPage(creator);
+      this.createCreatorSettingsPage(creator);
     }
 
     this.designerStateManager = new DesignerStateManager();
     this.designerStateManager.initForSurvey(this.creator.survey);
     this.creator.onSurveyInstanceCreated.add((s, o) => {
-      if (o.reason == "designer") {
+      if (o.area == "designer-tab") {
         this.designerStateManager.initForSurvey(o.survey);
       }
     });
@@ -264,6 +299,13 @@ export class TabDesignerPlugin implements ICreatorPlugin {
       }
     });
     this.createActions().forEach(action => creator.toolbar.actions.push(action));
+
+    this.creator.sidebar.registerPropertyChangedHandlers(["activePage"], () => {
+      if (this.creator.activeTab === "designer") {
+        this.updateHeaderComponent();
+      }
+    }, "designer-sidebar-active-page-header");
+
     creator.registerShortcut("delete", {
       affectedTab: "designer",
       hotKey: {
@@ -282,7 +324,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
 
   private updateTabControlActions() {
     if (this.showOneCategoryInPropertyGrid) {
-      if(this.tabControlModel.isTopToolbarCreated) {
+      if (this.tabControlModel.isTopToolbarCreated) {
         this.setupPropertyGridTabActions(this.tabControlModel.topToolbar);
       }
       this.propertyGrid.survey.onCurrentPageChanged.add((sender: SurveyModel, options: CurrentPageChangedEvent) => {
@@ -359,7 +401,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
     this.model = undefined;
     this.propertyGridTab.visible = false;
     this.propertyGridPlaceholderPage.visible = false;
-    if (!!this.themePropertyGridTab) this.themePropertyGridTab.visible = false;
+    if (!!this.settingsPropertyGridTab)this.settingsPropertyGridTab.visible = false;
     this.toolboxTab.visible = false;
     this.creator.sidebar.hideSideBarVisibilityControlActions = false;
     this.creator.sidebar.sideAreaComponentName = undefined;
@@ -396,12 +438,13 @@ export class TabDesignerPlugin implements ICreatorPlugin {
       visible: <any>new ComputedUpdater<boolean>(() => {
         return notShortCircuitAnd(this.creator.activeTab === "designer", this.creator.showToolbox, this.creator.toolboxLocation === "sidebar");
       }),
-      title: "Toolbox",
+      locTitleName: "ed.toolbox",
       showTitle: false
     });
 
     this.surveySettingsAction = new Action({
       id: "svd-settings",
+      css: "sv-action--svd-settings",
       iconName: "icon-settings",
       iconSize: "auto",
       needSeparator: <any>new ComputedUpdater<boolean>(() => {
@@ -416,7 +459,9 @@ export class TabDesignerPlugin implements ICreatorPlugin {
         }
       },
       active: this.createSelectedUpdater(),
-      visible: this.createVisibleUpdater(),
+      visible: this.createVisibleUpdater(() => {
+        return this.creator.removeSidebar !== true;
+      }),
       locTitleName: "ed.surveySettings",
       locTooltipName: "ed.surveySettingsTooltip",
       showTitle: false
@@ -430,7 +475,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
       active: false,
       enabled: false,
       visible: <any>new ComputedUpdater<boolean>(() => {
-        return notShortCircuitAnd(this.creator.activeTab === "designer", this.creator.showSaveButton);
+        return notShortCircuitAnd(this.creator.activeTab === "designer" || this.creator.activeTab === "translation", this.creator.showSaveButton);
       }),
       locTitleName: "ed.saveSurvey",
       locTooltipName: "ed.saveSurveyTooltip",
@@ -439,6 +484,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
 
     this.designerAction = new Action({
       id: "svd-designer",
+      css: "sv-action--svd-designer",
       iconName: "icon-config",
       iconSize: "auto",
       visible: this.createVisibleUpdater(),
@@ -450,6 +496,7 @@ export class TabDesignerPlugin implements ICreatorPlugin {
 
     this.previewAction = new Action({
       id: "svd-preview",
+      css: "sv-action--svd-preview",
       iconName: "icon-preview",
       iconSize: "auto",
       action: () => {
@@ -482,13 +529,14 @@ export class TabDesignerPlugin implements ICreatorPlugin {
   public addFooterActions() {
     this.creator.footerToolbar.actions.push(this.designerAction);
     this.creator.footerToolbar.actions.push(this.previewAction);
+    this.creator.footerToolbar.actions.push(this.saveSurveyAction);
     this.creator.footerToolbar.actions.push(this.surveySettingsAction);
   }
 
   public openCreatorThemeSettings(): void {
     this.creator.sidebar.expandSidebar();
     this.prevActivePage = this.creator.sidebar.activePage;
-    this.setActivePage(this.themePropertyGridTab.id);
+    this.setActivePage(this.settingsPropertyGridTab.id);
   }
 
   public closeCreatorThemeSettings(): void {

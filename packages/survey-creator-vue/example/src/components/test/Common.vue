@@ -5,32 +5,40 @@
 </template>
 <script lang="ts" setup>
 import { slk } from "survey-core";
-import { registerSurveyTheme, SurveyCreatorModel, type ICreatorOptions } from "survey-creator-core";
+import { registerSurveyTheme, registerCreatorTheme, SurveyCreatorModel, type ICreatorOptions } from "survey-creator-core";
 import SurveyThemes from "survey-core/themes";
+import SurveyCreatorTestTheme from "survey-creator-core/themes/test";
 registerSurveyTheme(SurveyThemes);
+registerCreatorTheme(SurveyCreatorTestTheme);
 import "survey-core/survey.i18n";
 import "survey-creator-core/survey-creator-core.i18n";
 import { shallowRef } from "vue";
 import { SurveyCreatorComponent } from "survey-creator-vue";
 const props = defineProps<{options: ICreatorOptions, useSlk: boolean}>()
 if (props.useSlk) {
-  slk("YjA3ZGFkZTMtNjU5NS00YTYxLTkzZmEtYWJiOThjMWVhNjk3OzE9MjAzNC0xMC0xNiwyPTIwMzQtMTAtMTYsND0yMDM0LTEwLTE2");
+  slk("ZG9tYWluczoxMjcuMC4wLjE7MT0yMDM2LTAzLTE5LDI9MjAzNi0wMy0xOSw0PTIwMzYtMDMtMTksOD0yMDM2LTAzLTE5");
 }
 const creator = shallowRef(new SurveyCreatorModel(props.options));
+creator.value.applyCreatorTheme(SurveyCreatorTestTheme);
 (window as any).creator = creator.value;
 creator.value.tabResponsivenessMode = "menu";
 creator.value["animationEnabled"] = false;
-creator.value.showOneCategoryInPropertyGrid = false;
-creator.value.allowZoom = false;
+if(props.options.propertyGridNavigationMode != 'buttons') {
+  creator.value.showOneCategoryInPropertyGrid = false;
+}
+creator.value.allowZoom = props.options.allowZoom === undefined ? false : props.options.allowZoom!;
 (window as any).updateCreatorModel = (options: any, json: any) => {
   (window as any).prevCreator = creator.value;
   const newCreator = new SurveyCreatorModel(options);
   newCreator.JSON = json;
   creator.value = newCreator;
+  creator.value.applyCreatorTheme(SurveyCreatorTestTheme);
   creator.value.tabResponsivenessMode = "menu";
   creator.value["animationEnabled"] = false;
-  creator.value.showOneCategoryInPropertyGrid = false;
-  creator.value.allowZoom = false;
+  if(props.options.propertyGridNavigationMode != 'buttons') {
+    creator.value.showOneCategoryInPropertyGrid = false;
+  }
+  creator.value.allowZoom = props.options.allowZoom === undefined ? false : props.options.allowZoom!;
   (window as any).creator = creator.value;
 }
 </script>

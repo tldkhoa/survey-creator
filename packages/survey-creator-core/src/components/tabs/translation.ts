@@ -16,12 +16,15 @@ import { editorLocalization, getLocString } from "../../editorLocalization";
 import { EmptySurveyCreatorOptions, ISurveyCreatorOptions, settings } from "../../creator-settings";
 import { setSurveyJSONForPropertyGrid } from "../../property-grid/index";
 import "./translation.scss";
-import { SurveyHelper } from "../../survey-helper";
+import { SurveyHelper, getDefaultLocaleName } from "../../survey-helper";
 import { propertyGridCss } from "../../property-grid-theme/property-grid";
 import { translationCss } from "./translation-theme";
-import { updateMatrixRemoveAction, updateMatixActionsClasses, findAction } from "../../utils/actions";
+import { updateMatrixRemoveAction, updateMatixActionsClasses } from "../../utils/actions";
 import { SurveyElementActionContainer } from "../action-container-view-model";
 import { listComponentCss } from "../list-theme";
+import { DomDocumentHelper, DomWindowHelper } from "survey-core";
+import { CreatorDomHelper } from "../../dom-helper";
+import { getActualLocaleName } from "../../utils/creator-locstrings";
 
 let isLocaleEnableIfExecuting: boolean;
 function localeEnableIf(params: any): boolean {
@@ -31,14 +34,25 @@ function localeEnableIf(params: any): boolean {
   isLocaleEnableIfExecuting = true;
   const index = matrix.visibleRows.indexOf(this.row);
   isLocaleEnableIfExecuting = false;
-  if (index <= 0) return false;
+  if (index < 0) return false;
   const val = matrix.value;
   if (!Array.isArray(val)) return true;
   const rowVal = val[index];
-  if (!rowVal || rowVal.isSelected) return true;
+  if (!rowVal) return true;
+  const isDefault = !rowVal.name;
+  if (rowVal.isSelected) {
+    // A selected locale can be unselected, unless it is the default locale and the only selected one.
+    if (!isDefault) return true;
+    let selectedCount = 0;
+    for (let i = 0; i < val.length; i++) {
+      if (val[i].isSelected) selectedCount++;
+    }
+    return selectedCount > 1;
+  }
+  if (isDefault) return true; // the default locale can always be shown
   let selectedCounter = 0;
-  for (let i = 1; i < val.length; i++) {
-    if (val[i].isSelected) selectedCounter++;
+  for (let i = 0; i < val.length; i++) {
+    if (!!val[i].name && val[i].isSelected) selectedCounter++;
   }
   return selectedCounter < settings.translation.maximumSelectedLocales;
 }
@@ -80,6 +94,9 @@ export class TranslationItemString extends Base {
     if (!this.isReadOnly && name === "text") {
       this.locString.setLocaleText(this.locale, newValue);
     }
+  }
+  public getLocText(loc: string): string {
+    return this.locString.getLocaleText(loc) || this.text;
   }
   public getType(): string {
     return "translationitemstring";
@@ -145,14 +162,15 @@ export class TranslationItem extends TranslationItemBase {
   }
   public applyEditLocale(locale: string): void {
     const itemStr = this.values(locale);
-    if (!!itemStr && !!itemStr.text) {
-      this.setLocText(locale, itemStr.text);
+    const text = itemStr?.getLocText(locale);
+    if (!!text) {
+      this.setLocText(locale, text);
     }
   }
   public values(loc: string): TranslationItemString {
     if (!this.hashValues[loc]) {
       var val = new TranslationItemString(this.locString, loc);
-      val.isReadOnly = !!this.translation?.getEditLocale();
+      val.isReadOnly = !!this.translation?.isEditMode;
       if (!loc) {
         val.placeholder = this.defaultValue;
       }
@@ -185,7 +203,8 @@ export class TranslationItem extends TranslationItemBase {
           if (typeof json === "string") {
             json = { default: json };
           }
-          json[loc] = text;
+          // The default locale ("") is stored in JSON under the default-locale key, matching the matrix column name.
+          json[loc ? loc : getDefaultLocaleName()] = text;
         }
       });
     }
@@ -223,20 +242,28 @@ export class TranslationItem extends TranslationItemBase {
     return res;
   }
   public getPlaceholder(locale: string, ignorePlaceHolder: boolean = false): string {
-    const textLocale = !!locale && locale !== "default" ? locale : surveyLocalization.defaultLocale;
+    const textLocale = !!locale && locale !== getDefaultLocaleName() ? locale : surveyLocalization.defaultLocale;
     const placeholderText = !ignorePlaceHolder ? editorLocalization.getString("ed.translationPlaceHolder", textLocale) : "";
+    return this.getPlaceHolderCore(locale) || placeholderText;
+  }
+  private getPlaceHolderCore(locale: string): string {
+    const res = this.getPlaceholderText(locale);
+    if (!!res) return res;
     if (this.context instanceof SurveyModel) {
-      return surveyLocalization.getString(this.name, locale) || placeholderText;
+      return surveyLocalization.getString(this.name, locale);
     }
     if (!(this.context instanceof PageModel) && this.name === "title") {
-      return this.getPlaceholderText(locale) || this.context.name;
+      return this.context.name;
     }
-    if (this.context.ownerPropertyName === "choices" && this.context.getType() === "itemvalue") {
-      return this.getPlaceholderText(locale) || this.getItemValuePlaceholderText() || placeholderText;
+    const className = this.context.getType && this.context.getType();
+    if (Serializer.isDescendantOf(className, "itemvalue")) {
+      return this.getItemValuePlaceholderText();
     }
-    return placeholderText;
+    return "";
   }
   public getTextForExport(loc: string): string {
+    const val = this.hashValues[loc];
+    if (!!val && !!val.text) return val.text;
     const res = this.locString.getLocaleText(loc);
     if (!!res) return res;
     const index = loc.indexOf("-");
@@ -244,7 +271,7 @@ export class TranslationItem extends TranslationItemBase {
     return this.getPlaceholderText(loc);
   }
   public getPlaceholderText(loc: string): string {
-    if (!loc || loc === "default") return "";
+    if (!loc || loc === getDefaultLocaleName()) return "";
     const root = this.getRootDialect(loc);
     return this.locString.getLocaleText(root);
   }
@@ -277,6 +304,7 @@ export interface ITranslationLocales {
   removeLocale(loc: string): void;
   canShowProperty(obj: Base, prop: JsonObjectProperty, isEmpty: boolean, isShowing: boolean): boolean;
   getEditLocale(): string;
+  readonly isEditMode: boolean;
   getProcessedTranslationItemText(locale: string, name: ILocalizableString, newValue: string, context: any): string;
 }
 
@@ -524,8 +552,7 @@ export class TranslationGroup extends TranslationItemBase {
     if (!locStr) return null;
     const defaultValue = this.getDefaultValue(obj, property);
     if (!this.showAllStrings && !defaultValue && locStr.isEmpty) return null;
-    const editLocale = this.translation?.getEditLocale();
-    if (!!editLocale && !!locStr.getLocaleText(editLocale)) return null;
+    if (!!this.translation?.isEditMode && !!locStr.getLocaleText(this.translation.getEditLocale())) return null;
     if (!this.canShowProperty(property, locStr.isEmpty)) return null;
     return new TranslationItem(
       property.name,
@@ -581,12 +608,13 @@ export class TranslationGroup extends TranslationItemBase {
     }
   }
   private createItemValuesLocale() {
-    const editMode = this.translation?.getEditLocale();
+    const inEditMode = !!this.translation?.isEditMode;
+    const editLocale = this.translation?.getEditLocale();
     for (var i = 0; i < this.obj.length; i++) {
       var val = this.obj[i];
       var canAdd =
         this.showAllStrings || !val.locText.isEmpty || isNaN(val.value);
-      if (!!editMode && val.locText.getLocaleText(editMode)) {
+      if (inEditMode && val.locText.getLocaleText(editLocale)) {
         canAdd = false;
       }
       if (!canAdd) continue;
@@ -639,6 +667,8 @@ export class Translation extends Base implements ITranslationLocales {
   ) => void;
   public translationStringVisibilityCallback: (obj: Base, propertyName: string, visible: boolean) => boolean;
   public localeInitialVisibleCallback: (locale: string) => boolean;
+  public getMachineTranslationFromLocale?: () => string | undefined;
+  public setMachineTranslationFromLocale?: (locale: string) => void;
   private surveyValue: SurveyModel;
   private settingsSurveyValue: SurveyModel;
   private onBaseObjCreatingCallback: (obj: Base) => void;
@@ -651,15 +681,13 @@ export class Translation extends Base implements ITranslationLocales {
     private hasUI: boolean = true
   ) {
     super();
-    if (!this.options) this.options = new EmptySurveyCreatorOptions();
+    if (!this.options)this.options = new EmptySurveyCreatorOptions();
     var self = this;
     this.exportToCSVFileUI = function () {
       self.exportToSCVFile(settings.translation.exportFileName);
     };
-    this.importFromCSVFileUI = function (el) {
-      if (el.files.length < 1) return;
-      self.importFromCSVFile(el.files[0]);
-      el.value = "";
+    this.importFromCSVFileUI = function (file: File) {
+      self.importFromCSVFile(file);
     };
     this.settingsSurveyValue = this.createSettingsSurvey();
     this.surveyValue = survey;
@@ -695,12 +723,14 @@ export class Translation extends Base implements ITranslationLocales {
   @property() stringsHeaderSurvey: SurveyModel;
   @property({ defaultValue: true }) isEmpty: boolean;
   private editLocale: string;
+  private editModeValue: boolean = false;
   public getEditLocale(): string { return this.editLocale; }
   public setEditMode(locale: string): void {
+    this.editModeValue = true;
     this.editLocale = locale;
     this.addLocale(locale);
   }
-  public get isEditMode(): boolean { return !!this.editLocale; }
+  public get isEditMode(): boolean { return this.editModeValue; }
   public applyEditLocale(): void {
     if (!this.isEditMode || !this.root) return;
     this.root.applyEditLocale(this.editLocale);
@@ -748,7 +778,18 @@ export class Translation extends Base implements ITranslationLocales {
         this.updateLocales();
       }
     });
-    res.getQuestionByName("locales").lockedRowCount = 1;
+    res.onMatrixCellValueChanged.add((sender, options) => {
+      if (options.question === this.localesQuestion) {
+        // Runs after the cell change is applied, so re-selecting the default locale updates the rendered cell.
+        this.ensureSelectedLocale();
+      }
+    });
+    res.onMatrixRenderRemoveButton.add((sender, options) => {
+      const val = options.question.value;
+      if (Array.isArray(val) && options.rowIndex >= 0 && options.rowIndex < val.length && !val[options.rowIndex].name) {
+        options.allow = false; // the default locale can't be removed
+      }
+    });
     res.onMatrixRowRemoving.add((sender, options) => {
       this.removingLocale = options.question.value[options.rowIndex].name;
     });
@@ -758,25 +799,28 @@ export class Translation extends Base implements ITranslationLocales {
       }
     });
     res.onGetQuestionTitleActions.add((sender, options) => {
-      options.titleActions = [this.addLanguageAction];
+      options.actions = [this.addLanguageAction];
     });
     res.onGetMatrixRowActions.add((sender, options) => {
-      updateMatrixRemoveAction(<QuestionMatrixDynamicModel>options.question, options.actions, <MatrixDynamicRowModel>options.row);
-      if (this.options.getHasMachineTranslation() && findAction(options.actions, "remove-row") &&
-        Array.isArray(options.question.value)) {
-        const q = options.question;
+      const q = options.question;
+      let locale: string | undefined = undefined;
+      if (Array.isArray(q.value)) {
         const rowIndex = q.visibleRows.indexOf(options.row);
         if (rowIndex >= 0 && rowIndex < q.value.length) {
-          const locale = q.value[rowIndex].name;
-          options.actions.splice(0, 0, new Action({
-            iconName: "icon-language",
-            iconSize: "auto",
-            locTooltipName: "ed.translateUsigAI",
-            visibleIndex: 5,
-            location: "end",
-            action: () => this.showTranslationEditor(locale)
-          }));
+          locale = q.value[rowIndex].name;
         }
+      }
+      // The default locale's remove action is already suppressed by onMatrixRenderRemoveButton, so this is a no-op for it.
+      updateMatrixRemoveAction(<QuestionMatrixDynamicModel>q, options.actions, <MatrixDynamicRowModel>options.row);
+      if (this.options.getHasMachineTranslation() && locale !== undefined) {
+        options.actions.splice(0, 0, new Action({
+          iconName: "icon-language",
+          iconSize: "auto",
+          locTooltipName: "ed.translateUsigAI",
+          visibleIndex: 5,
+          location: "end",
+          action: () => this.showTranslationEditor(locale)
+        }));
       }
       updateMatixActionsClasses(options.actions);
     });
@@ -796,14 +840,13 @@ export class Translation extends Base implements ITranslationLocales {
   }
 
   private updateLocales() {
-    var res = [""];
-    var val = this.getSelectedLocales();
-    if (!Array.isArray(val)) val = [];
-    this.options.translationLocalesOrder = val;
-    val.forEach(lc => res.push(lc));
-    this.locales = res;
+    // Ordered list of the locales (including the default one represented as "") that are shown as columns.
+    const selected = this.getOrderedLocales(true);
+    // Persist the full order (including the default locale and its position) so it can be restored on reset.
+    this.options.translationLocalesOrder = this.getOrderedLocales(false);
+    this.locales = selected;
     this.canMergeLocaleWithDefault = this.hasLocale(this.defaultLocale);
-    this.localesQuestion.allowRowReorder = res.length > 2;
+    this.localesQuestion.allowRowReorder = Array.isArray(this.localesQuestion.value) && this.localesQuestion.value.length > 1;
   }
   private getSettingsSurveyJSON(): any {
     return {
@@ -843,30 +886,20 @@ export class Translation extends Base implements ITranslationLocales {
     }
     return [usedLocales, locales];
   }
-  private inputFileElement: HTMLInputElement;
   public importFromCSVFileDOM(): void {
-    if (!document) return;
-    if (!this.inputFileElement) {
-      this.inputFileElement = document.createElement("input");
-      this.inputFileElement.type = "file";
-      this.inputFileElement.style.display = "none";
-      this.inputFileElement.onchange = () => {
-        this.importFromCSVFileUI(this.inputFileElement);
-      };
-    }
-    this.inputFileElement.click();
+    CreatorDomHelper.openFileDialog((file: File) => this.importFromCSVFileUI(file));
   }
-  private updateSettingsSurveyLocales() {
+  private updateSettingsSurveyLocales(prevVisibleLocales: Array<string>) {
     let [choices, locales] = this.getSurveyLocales();
-    const selectedLocales = [];
     if (!locales) locales = [];
-    for (var i = 0; i < locales.length; i++) {
-      if (!!this.localeInitialVisibleCallback && !this.localeInitialVisibleCallback(locales[i])) continue;
-      selectedLocales.push(locales[i]);
-    }
     const maxLocales = settings.translation.maximumSelectedLocales;
-    if (maxLocales > 0 && selectedLocales.length > maxLocales) {
-      selectedLocales.splice(maxLocales);
+    const selectedLocales = this.getSelectedLocales();
+    for (var i = 0; i < locales.length; i++) {
+      if (maxLocales > 0 && selectedLocales.length >= maxLocales) break;
+      const loc = locales[i];
+      if (selectedLocales.indexOf(loc) > -1 || prevVisibleLocales.indexOf(loc) > -1) continue;
+      if (!!this.localeInitialVisibleCallback && !this.localeInitialVisibleCallback(loc)) continue;
+      selectedLocales.push(loc);
     }
     this.setSelectedLocales(selectedLocales);
   }
@@ -927,7 +960,7 @@ export class Translation extends Base implements ITranslationLocales {
         item.setLocText(options.columnName, options.value);
         const colName = options.columnName;
         options.row.cells.forEach(cell => {
-          if (colName === "default" || cell.column.name.indexOf(colName + "-") === 0)
+          if (colName === getDefaultLocaleName() || cell.column.name.indexOf(colName + "-") === 0)
             this.setPlaceHolder(<QuestionCommentModel>cell.question, item, cell.column.name);
         });
       }
@@ -994,12 +1027,21 @@ export class Translation extends Base implements ITranslationLocales {
       this.addTranslationGroupIntoStringsSurvey(pnl, item);
     }
   }
+  private getLocaleColumnName(loc: string): string {
+    return !loc ? getDefaultLocaleName() : loc;
+  }
   private addLocaleColumns(matrix: QuestionMatrixDropdownModel) {
-    var locs = this.getSelectedLocales();
-    matrix.addColumn("default", this.getLocaleName("")).readOnly = this.isEditMode;
-    for (var i = 0; i < locs.length; i++) {
-      matrix.addColumn(locs[i], this.getLocaleName(locs[i]));
+    if (this.isEditMode) {
+      // In the auto-translate dialog the default locale is not shown as a separate column.
+      // The editable "Target" column is the base; the read-only "Source" column is added by the TranslationEditor.
+      const editLocale = this.getEditLocale();
+      matrix.addColumn(this.getLocaleColumnName(editLocale), this.getLocaleName(editLocale));
+      return;
     }
+    const locs = this.getOrderedLocales(true);
+    locs.forEach(loc => {
+      matrix.addColumn(this.getLocaleColumnName(loc), this.getLocaleName(loc));
+    });
   }
   private getStringsSurveyData(survey: SurveyModel): any {
     var res = {};
@@ -1099,7 +1141,7 @@ export class Translation extends Base implements ITranslationLocales {
       onSelectionChanged: (item: IAction) => {
         this.addLocale(item.id);
       }
-    });
+    }, this.options as any);
   }
   protected onPropertyValueChanged(name: string, oldValue: any, newValue: any) {
     super.onPropertyValueChanged(name, oldValue, newValue);
@@ -1127,6 +1169,7 @@ export class Translation extends Base implements ITranslationLocales {
   }
   public reset(alwaysReset: boolean = true): void {
     if (!alwaysReset && !!this.root) return;
+    const prevVisibleLocales = this.getVisibleLocales();
     var rootObj = !!this.filteredPage ? this.filteredPage : this.survey;
     var rootName = !!this.filteredPage ? rootObj["name"] : "survey";
     this.root = new TranslationGroup(rootName, rootObj, this);
@@ -1134,16 +1177,15 @@ export class Translation extends Base implements ITranslationLocales {
     this.root.reset();
     this.resetLocales();
     this.isEmpty = !this.root.hasItems;
-    this.updateSettingsSurveyLocales();
+    this.updateSettingsSurveyLocales(prevVisibleLocales);
     this.updateLocales();
     this.resetStringsSurvey();
     this.updateChooseLanguageActions();
   }
   private updateReadOnly(): void {
     if (this.stringsSurvey) {
-      const mode = this.readOnly ? "display" : "edit";
-      this.stringsSurvey.mode = mode;
-      this.settingsSurvey.mode = mode;
+      this.stringsSurvey.readOnly = this.readOnly;
+      this.settingsSurvey.readOnly = this.readOnly;
     }
   }
   public canShowProperty(obj: Base, prop: JsonObjectProperty, isEmpty: boolean, isShowing: boolean = true): boolean {
@@ -1186,6 +1228,9 @@ export class Translation extends Base implements ITranslationLocales {
   public resetLocales(): void {
     var locales = [""];
     this.root.fillLocales(locales);
+    this.getVisibleLocales().forEach(loc => {
+      if (locales.indexOf(loc) < 0) locales.push(loc);
+    });
     const sortedLocales = this.options.translationLocalesOrder;
     if (Array.isArray(sortedLocales) && sortedLocales.length > 0) {
       const sortFunc = (a: string, b: string, arr: Array<string>): number => {
@@ -1222,24 +1267,69 @@ export class Translation extends Base implements ITranslationLocales {
     val.forEach(item => { if (!!item.name && (!isSelected || item.isSelected)) res.push(item.name); });
     return res;
   }
+  // Returns the locale names (including the default locale represented as "") in the order they are displayed.
+  private getOrderedLocales(onlySelected: boolean): Array<string> {
+    if (!this.localesQuestion) return [];
+    const val = this.localesQuestion.value;
+    if (!Array.isArray(val)) return [];
+    const res: Array<string> = [];
+    val.forEach(item => {
+      if (!item || item.name === undefined || item.name === null) return;
+      if (!onlySelected || item.isSelected) res.push(item.name);
+    });
+    return res;
+  }
+  // There must always be at least one selected locale. When the last selected locale is unselected, select the default locale.
+  // Must be called when the matrix is not updating its rows (e.g. from onMatrixCellValueChanged), so the value
+  // reassignment below refreshes the rendered checkbox cells.
+  private ensureSelectedLocale(): void {
+    if (!this.localesQuestion) return;
+    const val = this.localesQuestion.value;
+    if (!Array.isArray(val) || val.length === 0) return;
+    if (val.some(item => !!item && item.isSelected)) return;
+    this.localesQuestion.value = val.map(item => (!!item && item.name === "") ? { ...item, isSelected: true } : item);
+  }
+  private isDefaultLocaleSelected(): boolean {
+    if (!this.localesQuestion) return true;
+    const val = this.localesQuestion.value;
+    if (!Array.isArray(val)) return true;
+    for (let i = 0; i < val.length; i++) {
+      if (!!val[i] && val[i].name === "") return val[i].isSelected !== false;
+    }
+    return true;
+  }
+  // Builds the resulting locale names list, keeping the current order (and the default locale position) where possible.
+  private getOrderedLocaleNames(locales: Array<string>): Array<string> {
+    const current = this.getOrderedLocales(false);
+    const res: Array<string> = [];
+    current.forEach(loc => {
+      if (loc === "" || locales.indexOf(loc) > -1) res.push(loc);
+    });
+    locales.forEach(loc => { if (res.indexOf(loc) < 0) res.push(loc); });
+    if (res.indexOf("") < 0) res.unshift("");
+    return res;
+  }
   private setSelectedAndVisibleLocales(locales: Array<string>, selectedLocales: Array<string>, includeSelected: boolean): void {
     if (!this.localesQuestion) return;
     if (!Array.isArray(selectedLocales)) selectedLocales = [];
-    const val = [];
     if (includeSelected && selectedLocales.length > 0) {
-      const res = [].concat(selectedLocales);
+      const res: Array<string> = selectedLocales.slice();
       locales.forEach(loc => { if (res.indexOf(loc) < 0) res.push(loc); });
       locales = res;
     }
-    const locDefault = this.defaultLocale;
-    val.push({ isSelected: true, name: "", displayName: this.getLocaleName("") });
-    if (this.getEditLocale()) {
-      val.push({ isSelected: true, name: this.getEditLocale() });
+    const val: Array<any> = [];
+    if (this.isEditMode) {
+      val.push({ isSelected: true, name: "", displayName: this.getLocaleName("") });
+      const editLocale = this.getEditLocale();
+      if (!!editLocale) {
+        val.push({ isSelected: true, name: editLocale, displayName: this.getLocaleName(editLocale) });
+      }
     } else {
-      locales.forEach(loc => {
-        if (!!loc) {
-          val.push({ isSelected: loc === locDefault || selectedLocales.indexOf(loc) > -1, name: loc, displayName: this.getLocaleName(loc) });
-        }
+      const locDefault = this.defaultLocale;
+      const defSelected = this.isDefaultLocaleSelected();
+      this.getOrderedLocaleNames(locales).forEach(loc => {
+        const isSelected = loc === "" ? defSelected : (loc === locDefault || selectedLocales.indexOf(loc) > -1);
+        val.push({ isSelected: isSelected, name: loc, displayName: this.getLocaleName(loc) });
       });
     }
     this.localesQuestion.value = val;
@@ -1263,10 +1353,10 @@ export class Translation extends Base implements ITranslationLocales {
     }
     let res = [];
     let headerRow = [];
-    let visibleLocales = this.locales;
-    headerRow.push("description ↓ - language →");
+    const visibleLocales = this.locales;
+    headerRow.push("description ↓ - language →"); // eslint-disable-line surveyjs/eslint-plugin-i18n/only-english-or-code
     for (let i = 0; i < visibleLocales.length; i++) {
-      headerRow.push(!!visibleLocales[i] ? visibleLocales[i] : "default");
+      headerRow.push(!!visibleLocales[i] ? visibleLocales[i] : getDefaultLocaleName());
     }
     res.push(headerRow);
     let itemsHash = <HashTable<TranslationItem>>{};
@@ -1301,9 +1391,7 @@ export class Translation extends Base implements ITranslationLocales {
 
   public importFromNestedArray(rows: string[][]) {
     let locales = rows.shift().slice(1);
-    if (locales[0] === "default") {
-      locales[0] = "";
-    }
+    locales = locales.map((loc) => (loc === getDefaultLocaleName() || loc === "default") ? "" : loc);
     let translation = new Translation(this.survey, this.options, false);
     translation.showAllStrings = true;
     let itemsHash = <HashTable<TranslationItem>>{};
@@ -1316,18 +1404,20 @@ export class Translation extends Base implements ITranslationLocales {
       this.updateItemWithStrings(name, item, row, locales);
     });
     this.reset();
-    if (this.importFinishedCallback) this.importFinishedCallback();
+    if (this.importFinishedCallback)this.importFinishedCallback();
   }
 
   public exportToSCVFile(fileName: string) {
+    const window = DomWindowHelper.getWindow();
+    const document = DomDocumentHelper.getDocument();
     if (!window) return;
     var data = this.exportToCSV();
     var blob = new Blob([data], { type: "text/csv" });
     if (window.navigator["msSaveOrOpenBlob"]) {
       window.navigator["msSaveBlob"](blob, fileName);
     } else {
-      var elem = window.document.createElement("a");
-      elem.href = window.URL.createObjectURL(blob);
+      var elem = document.createElement("a");
+      elem.href = URL.createObjectURL(blob);
       elem.download = fileName;
       document.body.appendChild(elem);
       elem.click();
@@ -1351,7 +1441,7 @@ export class Translation extends Base implements ITranslationLocales {
     this.reset();
   }
   public createTranslationEditor(locale: string): TranslationEditor {
-    const res = new TranslationEditor(this.survey, locale, this.options);
+    const res = new TranslationEditor(this.survey, locale, this.options, this.translationStringVisibilityCallback, this);
     res.onApply = () => {
       this.reset();
     };
@@ -1444,19 +1534,42 @@ export class TranslationEditor {
   private options: ISurveyCreatorOptions;
   private fromLocale: string;
   private locale: string;
+  private translationTab: Translation;
   public onApply: () => void;
-  constructor(survey: SurveyModel, locale: string, options: ISurveyCreatorOptions) {
+  constructor(survey: SurveyModel, locale: string, options: ISurveyCreatorOptions, translationStringVisibilityCallback?: (obj: Base, propertyName: string, visible: boolean) => boolean, translationTab?: Translation) {
     this.survey = survey;
     this.options = options;
     this.locale = locale;
+    this.translationTab = translationTab;
     this.translationValue = new TranslationForEditor(this.survey, this.options, (survey: SurveyModel) => {
       this.setupNavigationButtons(survey);
     });
+    this.translationValue.translationStringVisibilityCallback = translationStringVisibilityCallback;
     this.translation.setEditMode(this.locale);
     this.translation.reset();
     this.fillFromLocales();
+    this.fromLocale = this.getInitialFromLocale();
     this.updateFromLocaleAction();
     this.updateMatricesColumns();
+  }
+  // The "Source" column is shown immediately by selecting the first item ("Default") from the "Translate from" dropdown.
+  private getInitialFromLocale(): string {
+    const persisted = this.translationTab?.getMachineTranslationFromLocale?.();
+    if (persisted !== undefined && this.isValidFromLocale(persisted)) {
+      return persisted;
+    }
+    let res = "";
+    if (res === (this.locale || "")) {
+      // When translating into the default locale, the default can't be the source: pick the first available source instead.
+      res = this.fromLocales.length > 0 ? this.fromLocales[0] : this.locale;
+    }
+    return res;
+  }
+  private isValidFromLocale(locale: string): boolean {
+    const loc = locale || "";
+    if (loc === (this.locale || "")) return false;
+    if (loc === "") return !this.isDefaultLocaleTarget;
+    return this.fromLocales.indexOf(loc) >= 0;
   }
   public get translation(): Translation { return this.translationValue; }
   public showDialog(): void {
@@ -1467,7 +1580,7 @@ export class TranslationEditor {
       locStr.text = editorLocalization.getString("ed.translationNoStrings");
       const popup = surveySettings.showDialog(<IDialogOptions>{
         componentName: "sv-string-viewer",
-        data: { locStr: locStr, locString: locStr, model: locStr },
+        data: { model: locStr },
         onApply: (): boolean => { return true; },
         cssClass: "svc-creator-popup",
         cssClasses: listComponentCss,
@@ -1496,13 +1609,11 @@ export class TranslationEditor {
         title: dialogTitle,
         displayMode: this.options.isMobileView ? "overlay" : "popup"
       }, this.options.rootElement);
-    popupModel.locale = editorLocalization.currentLocale;
+    popupModel.locale = editorLocalization.locale;
   }
   public doMachineTranslation(): void {
-    let fromLocale = this.fromLocale || this.translation.defaultLocale;
-    if (!fromLocale) fromLocale = "en";
     const items = this.createStringsToTranslate();
-    const strings = [];
+    const strings = new Array<string>();
     items.forEach(item => {
       strings.push(this.getTextToTranslate(item));
     });
@@ -1513,7 +1624,9 @@ export class TranslationEditor {
       }
       this.translation.updateStringsSurveyData();
     };
-    this.options.doMachineTranslation(fromLocale, this.locale, strings, callback);
+    const fromLocale = getActualLocaleName(this.fromLocale);
+    const toLocale = getActualLocaleName(this.locale);
+    this.options.doMachineTranslation(fromLocale, toLocale, strings, callback);
   }
   public apply(): void {
     this.translation.applyEditLocale();
@@ -1530,9 +1643,12 @@ export class TranslationEditor {
   public setFromLocale(locale: string): void {
     if (this.fromLocale === locale) return;
     this.fromLocale = locale;
+    this.translationTab?.setMachineTranslationFromLocale?.(locale);
     this.updateMatricesColumns();
+    this.updateFromLocaleAction();
   }
   private updateMatricesColumns(): void {
+    if (!this.translation.stringsHeaderSurvey) return;
     this.translation.stringsHeaderSurvey.getAllQuestions().forEach(
       q => {
         this.updateMatrixColumns(<QuestionMatrixDropdownModel>q);
@@ -1546,25 +1662,27 @@ export class TranslationEditor {
   }
   private updateHeaderMatrixColumns(matrix: QuestionMatrixDropdownModel) {
     const cols = matrix.columns;
-    cols[0].title = this.translation.getLocaleName("");
-    if (cols.length > 2) {
-      cols[1].title = this.getHeaderTitle("translationSource", cols[1].name);
-      cols[2].title = this.getHeaderTitle("translationTarget", cols[2].name);
+    // Columns are [Source, Target]; the default locale is no longer shown as a separate first column.
+    if (cols.length > 1) {
+      cols[0].title = this.getHeaderTitle("translationSource", this.fromLocale || "");
+      cols[1].title = this.getHeaderTitle("translationTarget", this.locale);
     } else {
-      cols[1].title = this.getHeaderTitle("translationTarget", cols[1].name);
+      cols[0].title = this.getHeaderTitle("translationTarget", this.locale);
     }
   }
   private updateMatrixColumns(matrix: QuestionMatrixDropdownModel): void {
-    const colIndex = 1;
-    if (matrix.columns.length === 3) {
-      matrix.columns.splice(colIndex, 1);
+    // The base matrix has the editable "Target" column only; the read-only "Source" column is shown at the first position.
+    if (matrix.columns.length === 2) {
+      matrix.columns.splice(0, 1);
     }
-    const loc = this.fromLocale;
-    if (loc) {
-      const column = new MatrixDropdownColumn(loc, this.translation.getLocaleName(loc));
-      column.readOnly = true;
-      matrix.columns.splice(colIndex, 0, column);
-    }
+    const loc = this.fromLocale || "";
+    if (loc === (this.locale || "")) return; // the source can't be the same as the target
+    const column = new MatrixDropdownColumn(this.getSourceColumnName(loc), this.translation.getLocaleName(loc));
+    column.readOnly = true;
+    matrix.columns.splice(0, 0, column);
+  }
+  private getSourceColumnName(loc: string): string {
+    return !loc ? getDefaultLocaleName() : loc;
   }
   private getHeaderTitle(strName: string, locale: string): string {
     return editorLocalization.getString("ed." + strName) + this.translation.getLocaleName(locale);
@@ -1578,12 +1696,12 @@ export class TranslationEditor {
   }
   private setupNavigationButtons(survey: SurveyModel): void {
     const navigationBar = new SurveyElementActionContainer();
-    survey["navigationBarValue"] = navigationBar;
-    survey.findLayoutElement("buttons-navigation").data = navigationBar;
-    navigationBar.locOwner = survey;
-    navigationBar.cssClasses = survey.css.actionBar;
-    navigationBar.containerCss = survey.css.footer;
-    survey.addNavigationItem(this.createLocaleFromAction());
+    survey.createNavigationBarCallback = () => navigationBar;
+    survey.showCompleteButton = false;
+    survey.showNavigationButtons = true;
+    survey.navigationButtonsLocation = "top";
+    navigationBar.allowResponsiveness();
+    navigationBar.addAction(this.createLocaleFromAction());
     const actionCss = "svc-action-bar-item--right";
     if (this.options.getHasMachineTranslation()) {
       survey.addNavigationItem(new Action({
@@ -1602,7 +1720,6 @@ export class TranslationEditor {
     exportAction.css = actionCss;
     survey.addNavigationItem(importAction);
     survey.addNavigationItem(exportAction);
-    survey.showNavigationButtons = "top";
   }
   private createStringsToTranslate(): Array<TranslationItem> {
     const res = new Array<TranslationItem>();
@@ -1622,26 +1739,34 @@ export class TranslationEditor {
     }
     return res;
   }
+  private get isDefaultLocaleTarget(): boolean {
+    return !this.locale;
+  }
+  private getFromLocaleItems(): Array<any> {
+    // When the target is the default locale, the default locale itself can't be a source, so it is not shown.
+    const items: Array<any> = this.isDefaultLocaleTarget ? [] : [{ id: null, title: this.getActionTranslateFromText("") }];
+    this.fromLocales.forEach(locale => {
+      items.push({ id: locale, title: this.getActionTranslateFromText(locale) });
+    });
+    return items;
+  }
   private createLocaleFromAction(): IAction {
     const defaultLocaleTitle = this.getActionTranslateFromText("");
     const onActionTypesPopupShow = () => {
-      const items = [{ id: null, title: defaultLocaleTitle }];
-      this.fromLocales.forEach(locale => {
-        items.push({ id: locale, title: this.getActionTranslateFromText(locale) });
-      });
       const listModel = action.popupModel.contentComponentData.model;
-      listModel.setItems(items);
+      listModel.setItems(this.getFromLocaleItems());
     };
 
     const actionTypesPopupModel = createPopupModelWithListModel({
-      items: [{ id: null, title: defaultLocaleTitle }],
+      items: this.getFromLocaleItems(),
       onSelectionChanged: (item: IAction) => {
         const id = item.id || "";
         this.setFromLocale(id);
         action.title = this.getActionTranslateFromText(id);
       },
       cssClasses: listComponentCss,
-      allowSelection: true
+      allowSelection: true,
+      locOwner: this.options as any
     }, {
       verticalPosition: "bottom",
       horizontalPosition: "center",
@@ -1669,8 +1794,10 @@ export class TranslationEditor {
     return action;
   }
   private updateFromLocaleAction() {
-    const action = this.translation.stringsHeaderSurvey.findLayoutElement("buttons-navigation").data.getActionById("svc-translation-fromlocale");
+    if (!this.translation.stringsHeaderSurvey) return;
+    const action = this.translation.stringsHeaderSurvey.navigationBar.getActionById("svc-translation-fromlocale");
     if (!!action) {
+      action.title = this.getActionTranslateFromText(this.fromLocale || "");
       action.enabled = this.fromLocales.length > 0;
       action.iconName = action.enabled ? "icon-chevron_16x16" : undefined;
       action.iconSize = "auto";
@@ -1678,6 +1805,10 @@ export class TranslationEditor {
         .append("st-translation-machine-from__container")
         .append("st-translation-machine-from__container--disabled", !action.enabled)
         .toString();
+      const listModel = action.popupModel && action.popupModel.contentComponentData && action.popupModel.contentComponentData.model;
+      if (!!listModel) {
+        listModel.setItems(this.getFromLocaleItems());
+      }
     }
   }
   private getActionTranslateFromText(loc: string): string {

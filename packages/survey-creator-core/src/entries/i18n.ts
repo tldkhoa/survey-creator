@@ -2,6 +2,7 @@
 import "../localization/arabic";
 import "../localization/bulgarian";
 import "../localization/burmese";
+import "../localization/catalan";
 import "../localization/croatian";
 import "../localization/czech";
 import "../localization/danish";
@@ -32,3 +33,5 @@ import "../localization/tajik";
 import "../localization/thai";
 import "../localization/traditional-chinese";
 import "../localization/turkish";
+import "../localization/haitian-creole";
+import "../localization/greek";
