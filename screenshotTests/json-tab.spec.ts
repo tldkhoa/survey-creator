@@ -68,11 +68,13 @@ test.describe(title, () => {
         }
       ]
     }, null, 2));
+    // the textarea is linted a second after the last keystroke
+    await expect(page.locator(".svc-json-editor-tab__errros_list")).toBeVisible();
     const tabContent = page.locator(".svc-creator-tab__content");
     await compareScreenshot(page, tabContent, "json-tab-with-errors.png");
   });
 
-  test("JSON Ace editor", async ({ page }) => {
+  test("JSON Ace editor (only React!)", async ({ page }) => {
     await page.goto(urlWidget);
     const skipIfNotReact = await page.evaluate(() => {
       return window["creator"].survey.platformName != "react";

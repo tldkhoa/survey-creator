@@ -8,7 +8,7 @@ import {
   ComputedUpdater,
   AnimationBoolean,
   IAnimationConsumer,
-  CssClassBuilder,
+  toCssClasses,
   QuestionPanelDynamicModel
 } from "survey-core";
 import { SurveyCreatorModel } from "../creator-base";
@@ -27,11 +27,17 @@ function debounce(func, delay) {
 }
 
 const updateRowsVisibility = debounce((target: SurveyElementAdornerBase) => {
-  if (target.creator.rootElement?.getAnimations({ subtree: true }).filter((animation => animation.effect.getComputedTiming().activeDuration !== Infinity && (animation.pending || animation.playState !== "finished")))[0]) {
+  const root = target?.creator?.rootElement;
+  if (!root || typeof (root as any).getAnimations !== "function") {
+    return;
+  }
+  if (root.getAnimations({ subtree: true }).filter((animation => animation.effect.getComputedTiming().activeDuration !== Infinity && (animation.pending || animation.playState !== "finished")))[0]) {
     updateRowsVisibility(target);
   } else {
-    target.creator.survey.pages.forEach(p => p.ensureRowsVisibility());
-    target.creator.survey.getAllPanels().forEach(p => p.ensureRowsVisibility());
+    const survey = target?.creator?.survey;
+    if (!survey) return;
+    survey.pages.forEach(p => p.ensureRowsVisibility());
+    survey.getAllPanels().forEach(p => p.ensureRowsVisibility());
   }
 }, 50);
 
@@ -40,7 +46,18 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
   protected expandCollapseAction: IAction;
   @property({ defaultValue: true }) allowDragging: boolean;
   @property({ defaultValue: false }) expandCollapseAnimationRunning: boolean;
-  public rootElement: HTMLElement;
+  private rootElementValue: HTMLElement;
+
+  public get rootElement(): HTMLElement {
+    return this.rootElementValue;
+  }
+  public set rootElement(val: HTMLElement) {
+    const oldRootElement = this.rootElementValue;
+    this.rootElementValue = val;
+    if (oldRootElement !== val) {
+      this.onRootElementChanged();
+    }
+  }
 
   @property({ defaultValue: null }) dropIndicatorPosition: DropIndicatorPosition;
   @property({ defaultValue: false }) isBeingDragged: boolean;
@@ -171,17 +188,15 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
   protected createTopActionContainer(): ActionContainer {
     const actionContainer = new ActionContainer();
     actionContainer.sizeMode = "small";
-    if (this.creator.expandCollapseButtonVisibility != "never") {
-      actionContainer.setItems([this.expandCollapseAction]);
-      actionContainer.cssClasses = {
-        root: "svc-survey-element-top-toolbar sv-action-bar",
-        item: "svc-survey-element-top-toolbar__item",
-        itemIcon: "svc-survey-element-toolbar-item__icon",
-        itemTitle: "svc-survey-element-toolbar-item__title",
-        itemTitleWithIcon: "svc-survey-element-toolbar-item__title--with-icon",
-      };
-    }
+    actionContainer.setActionsAppearance({ style: "brand", size: "xx-small", mode: "quaternary" });
+    actionContainer.containerCss = "svc-survey-element-top-toolbar";
+    this.updateTopActionContainer(actionContainer);
     return actionContainer;
+  }
+  protected updateTopActionContainer(container: ActionContainer = this.topActionContainerValue): void {
+    if (!container) return;
+    const showCollapse = this.creator.expandCollapseButtonVisibility != "never";
+    container.setItems(showCollapse ? [this.expandCollapseAction] : []);
   }
 
   protected createActionContainer(): SurveyElementActionContainer {
@@ -226,7 +241,9 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
     }
     event.stopPropagation();
   }
-  private allowEditOption: boolean;
+  // A property, not a field: `allowEdit` feeds computed action visibility, and
+  // the allowed operations may change while the element is rendered.
+  @property() private allowEditOption: boolean;
   private sidebarFlyoutModeChangedFunc: (sender: Base, options: any) => void = (_, options) => {
     if (options.name === "flyoutMode") {
       this.updateActionsProperties();
@@ -326,6 +343,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
         this.actionContainer.allowResponsiveness();
       }
       this.updateActionsContainer(surveyElement);
+      this.updateTopActionContainer();
       this.updateActionsProperties();
       surveyElement.setPropertyValue(SurveyElementAdornerBase.AdornerValueName, this);
     }
@@ -506,6 +524,7 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
         //needSeparator: items.length > 0,
         title: this.creator.getLocString("pe.delete"),
         visibleIndex: 30,
+        appearance: { style: "alert" },
         iconSize: "auto",
         action: () => {
           this.delete();
@@ -537,6 +556,8 @@ export class SurveyElementAdornerBase<T extends SurveyElement = SurveyElement> e
     this.creator.deleteElement(this.surveyElement);
   }
   protected getCss(): string {
-    return new CssClassBuilder().append("svc-hovered svc-hovered-ready", this.isHovered).toString();
+    return toCssClasses(this.isHovered && "svc-hovered svc-hovered-ready");
+  }
+  protected onRootElementChanged(): void {
   }
 }

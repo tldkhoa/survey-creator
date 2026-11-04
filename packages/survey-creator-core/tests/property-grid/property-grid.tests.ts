@@ -36,7 +36,8 @@ import {
   QuestionBooleanModel,
   QuestionRadiogroupModel,
   PageModel,
-  ActionContainer
+  ActionContainer,
+  matrixDropdownColumnTypes
 } from "survey-core";
 import {
   EmptySurveyCreatorOptions,
@@ -52,6 +53,7 @@ import {
   PropertyGridValueEditorBase
 } from "../../src/property-grid/values";
 import { PropertyGridEditorMatrixPages, PropertyGridEditorMatrixRateValues } from "../../src/property-grid/matrices";
+import { PropertyGridEditorBooleanDisplayMode } from "../../src/property-grid/boolean-display-mode";
 import { editorLocalization } from "../../src/editorLocalization";
 import { SurveyQuestionEditorDefinition, defaultPropertyGridDefinition } from "../../src/question-editor/definition";
 import { PropertyGridModelTester, findSetupAction } from "./property-grid.base";
@@ -133,6 +135,26 @@ test("boolean property editor (boolean/switch)", () => {
   expect(isRequiredQuestion.value).toEqual(true); //"isRequired is true now");
   isRequiredQuestion.value = false;
   expect(question.isRequired).toEqual(false); //"isRequired is false again - two way bindings"
+});
+test("boolean displayMode property editor", () => {
+  const question = new QuestionBooleanModel("q1");
+  const propertyGrid = new PropertyGridModelTester(question);
+  const displayModeQuestion = <QuestionDropdownModel>propertyGrid.survey.getQuestionByName("displayMode");
+  expect(displayModeQuestion.getType()).toEqual("dropdown");
+  expect(displayModeQuestion.choices).toHaveLength(4);
+  expect(displayModeQuestion.choices.map(c => c.value)).toEqual(["segmented", "radio", "checkbox", "switch"]);
+  expect(displayModeQuestion.value).toEqual("segmented");
+
+  question.displayMode = "custom";
+  PropertyGridEditorCollection.clearHash();
+  const propertyGridCustom = new PropertyGridModelTester(question);
+  const displayModeQuestionCustom = <QuestionDropdownModel>propertyGridCustom.survey.getQuestionByName("displayMode");
+  expect(displayModeQuestionCustom.choices).toHaveLength(5);
+  expect(displayModeQuestionCustom.choices.map(c => c.value)).toEqual(["segmented", "radio", "checkbox", "switch", "custom"]);
+  expect(displayModeQuestionCustom.value).toEqual("custom");
+
+  const prop = Serializer.findProperty("boolean", "displayMode");
+  expect(PropertyGridEditorCollection.getEditor(prop)).toBeInstanceOf(PropertyGridEditorBooleanDisplayMode);
 });
 test("dropdown property editor", () => {
   var question = new QuestionTextModel("q1");
@@ -635,6 +657,148 @@ test("Check onNewSurveyCreatedCallback", () => {
   propertyGrid.obj = question;
   expect(count).toEqual(2); //"onNewSurveyCreatedCallback is called after changing obj value"
 });
+test("Switching edited object releases the onPropertyChanged listener of the previous object", () => {
+  const survey = new SurveyModel({ elements: [
+    { type: "checkbox", name: "q1", choices: [1, 2], validators: [{ type: "answercount", minCount: 1 }] },
+    { type: "text", name: "q2", maskType: "currency" }
+  ] });
+  const q1 = survey.getQuestionByName("q1");
+  const q2 = survey.getQuestionByName("q2");
+  const item = q1.choices[0];
+  const validator = q1.validators[0];
+  const maskSettings = q2.maskSettings;
+  const handlers = [q1, item, validator, q2, maskSettings].map(obj => obj.onPropertyChanged.length);
+  const getHandlers = () => [q1, item, validator, q2, maskSettings].map(obj => obj.onPropertyChanged.length);
+  const propertyGrid = new PropertyGridModelTester(q1);
+  expect(propertyGrid.survey.editingObj).toBe(q1);
+  expect((<QuestionMatrixDynamicModel>propertyGrid.survey.getQuestionByName("choices")).visibleRows).toHaveLength(2);
+  expect((<QuestionMatrixDynamicModel>propertyGrid.survey.getQuestionByName("validators")).visibleRows).toHaveLength(1);
+  expect(q1.onPropertyChanged.length).toBeGreaterThan(handlers[0]);
+  expect(item.onPropertyChanged.length).toBeGreaterThan(handlers[1]);
+  expect(validator.onPropertyChanged.length).toBeGreaterThan(handlers[2]);
+  propertyGrid.obj = q2;
+  expect(propertyGrid.survey.getQuestionByName("maskSettings")).toBeTruthy();
+  expect(q2.onPropertyChanged.length).toBeGreaterThan(handlers[3]);
+  expect(maskSettings.onPropertyChanged.length).toBeGreaterThan(handlers[4]);
+  expect(getHandlers().slice(0, 3)).toEqual(handlers.slice(0, 3));
+  propertyGrid.obj = q1;
+  expect(getHandlers().slice(3)).toEqual(handlers.slice(3));
+  propertyGrid.obj = null;
+  expect(getHandlers()).toEqual(handlers);
+});
+test("Switching edited object does not modify the previous object", () => {
+  const survey = new SurveyModel({ elements: [
+    { type: "checkbox", name: "q1", title: "Question 1", visibleIf: "{q2} = 'a'",
+      choices: [{ value: 1, text: "Item 1" }, 2, 3], validators: [{ type: "answercount", minCount: 1 }] },
+    { type: "text", name: "q2" }
+  ] });
+  const q1 = survey.getQuestionByName("q1");
+  const q2 = survey.getQuestionByName("q2");
+  const q1Json = JSON.stringify(q1.toJSON());
+  const propertyGrid = new PropertyGridModelTester(q1);
+  expect(propertyGrid.survey.getValue("title")).toEqual("Question 1");
+  propertyGrid.obj = q2;
+  expect(JSON.stringify(q1.toJSON())).toEqual(q1Json);
+  propertyGrid.obj = q1;
+  expect(JSON.stringify(q1.toJSON())).toEqual(q1Json);
+  expect(propertyGrid.survey.getValue("title")).toEqual("Question 1");
+});
+test("The property grid survey of the previous object is disposed and not updated after switching", () => {
+  const survey = new SurveyModel({ elements: [{ type: "text", name: "q1", title: "Title 1" }, { type: "text", name: "q2" }] });
+  const q1 = survey.getQuestionByName("q1");
+  const q2 = survey.getQuestionByName("q2");
+  const propertyGrid = new PropertyGridModelTester(q1);
+  const q1Survey = propertyGrid.survey;
+  const q1TitleEditor = q1Survey.getQuestionByName("title");
+  expect(q1TitleEditor.value).toEqual("Title 1");
+  propertyGrid.obj = q2;
+  const q2Survey = propertyGrid.survey;
+  const q2NameEditor = q2Survey.getQuestionByName("name");
+  expect(q2Survey).not.toBe(q1Survey);
+  expect(q1Survey.isDisposed).toBeTruthy();
+  expect(q1Survey.editingObj).toBeFalsy();
+  const q1TitleEditorValue = q1TitleEditor.value;
+  propertyGrid.obj = q1;
+  expect(q2Survey.isDisposed).toBeTruthy();
+  expect(q2Survey.editingObj).toBeFalsy();
+  const q2NameEditorValue = q2NameEditor.value;
+  q1.title = "Title 1 changed";
+  q2.name = "q2_changed";
+  //the editors of the disposed surveys are not updated any more
+  expect(q1TitleEditor.value).toEqual(q1TitleEditorValue);
+  expect(q2NameEditor.value).toEqual(q2NameEditorValue);
+  expect(propertyGrid.survey.editingObj).toBe(q1);
+  expect(propertyGrid.survey.getQuestionByName("title").value).toEqual("Title 1 changed");
+});
+test("Selecting elements in creator does not modify the survey or the undo stack", () => {
+  const creator = new CreatorTester();
+  creator.JSON = { elements: [
+    { type: "checkbox", name: "q1", title: "Question 1", visibleIf: "{q2} = 'a'",
+      choices: [{ value: 1, text: "Item 1" }, 2, 3], validators: [{ type: "answercount", minCount: 1 }] },
+    { type: "text", name: "q2", maskType: "currency" },
+    { type: "matrixdropdown", name: "q3", columns: [{ name: "col1" }], rows: ["row1"] }
+  ] };
+  const json = JSON.stringify(creator.JSON);
+  let modifiedCount = 0;
+  creator.onModified.add(() => modifiedCount++);
+  ["q1", "q2", "q3", "q1"].forEach(name => {
+    creator.selectElement(creator.survey.getQuestionByName(name));
+    expect(creator.propertyGrid.editingObj).toBe(creator.survey.getQuestionByName(name));
+  });
+  creator.selectElement(creator.survey);
+  expect(modifiedCount).toEqual(0);
+  expect(creator.state).toBeFalsy();
+  expect(creator.undoRedoManager.canUndo()).toBeFalsy();
+  expect(JSON.stringify(creator.JSON)).toEqual(json);
+});
+test("Switching the edited object does not unbind the old grid's editors", () => {
+  const choices = [];
+  for (let i = 1; i <= 50; i++) choices.push(i);
+  const survey = new SurveyModel({ elements: [{ type: "checkbox", name: "q1", choices: choices }, { type: "text", name: "q2" }] });
+  const q1 = survey.getQuestionByName("q1");
+  const q2 = survey.getQuestionByName("q2");
+  const propertyGrid = new PropertyGridModelTester(q1);
+  const unbind = vi.spyOn(Question.prototype, "unbindValue");
+  const dataSet = vi.spyOn(SurveyModel.prototype, "data", "set");
+  const switchObj = (count: number): void => {
+    for (let i = 0; i < count; i++) {
+      propertyGrid.obj = propertyGrid.obj === q1 ? q2 : q1;
+    }
+  };
+  switchObj(1);
+  expect(propertyGrid.survey.editingObj).toBe(q2);
+  switchObj(9);
+  expect(propertyGrid.survey.editingObj).toBe(q1);
+  expect.soft(unbind).toHaveBeenCalledTimes(0);
+  expect.soft(dataSet).toHaveBeenCalledTimes(0);
+  switchObj(10);
+  expect(propertyGrid.survey.editingObj).toBe(q1);
+  expect.soft(unbind).toHaveBeenCalledTimes(0);
+  expect.soft(dataSet).toHaveBeenCalledTimes(0);
+  unbind.mockRestore();
+  dataSet.mockRestore();
+});
+test("Selecting elements does not unbind the previous property grid's editors", () => {
+  const creator = new CreatorTester();
+  const elements = [];
+  for (let i = 1; i <= 20; i++) {
+    elements.push(i % 2 === 1 ? { type: "checkbox", name: "q" + i, choices: [1, 2, 3] } : { type: "text", name: "q" + i });
+  }
+  creator.JSON = { elements: elements };
+  const select = (name: string): void => {
+    creator.selectElement(creator.survey.getQuestionByName(name));
+  };
+  select("q1");
+  const unbind = vi.spyOn(Question.prototype, "unbindValue");
+  for (let i = 2; i <= 11; i++) select("q" + i);
+  expect(creator.propertyGrid.editingObj).toBe(creator.survey.getQuestionByName("q11"));
+  expect.soft(unbind).toHaveBeenCalledTimes(0);
+  for (let i = 12; i <= 20; i++) select("q" + i);
+  select("q1");
+  expect(creator.propertyGrid.editingObj).toBe(creator.survey.getQuestionByName("q1"));
+  expect.soft(unbind).toHaveBeenCalledTimes(0);
+  unbind.mockRestore();
+});
 test("Support property visibleIf attribute", () => {
   var question = new QuestionCheckboxModel("q1");
   var propertyGrid = new PropertyGridModelTester(question);
@@ -708,9 +872,11 @@ test("Question property editor should support getObjectDisplayName", () => {
   });
   const trigger = survey.triggers[0];
   const options = new EmptySurveyCreatorOptions();
+  const getDefaultDisplayName = options.getObjectDisplayName.bind(options);
   options.getObjectDisplayName = (obj: Base, area: string, reason: string, displayName: string): string => {
-    if (reason === "property-editor" && area === "property-grid:property-editor") return (survey.getAllQuestions().indexOf(<Question>obj) + 1).toString() + ". " + displayName;
-    return displayName;
+    const text = getDefaultDisplayName(obj, area, reason, displayName);
+    if (reason === "property-editor" && area === "property-grid:property-editor") return (survey.getAllQuestions().indexOf(<Question>obj) + 1).toString() + ". " + text;
+    return text;
   };
   const propertyGrid = new PropertyGridModelTester(trigger, options);
   const gotoNamePropEd = <QuestionDropdownModel>propertyGrid.survey.getQuestionByName("gotoName");
@@ -738,6 +904,37 @@ test("Support select base question property editor", () => {
   expect(question.choicesFromQuestion).toBeFalsy();
   gotoNamePropEd.value = "q3";
   expect(question.choicesFromQuestion).toEqual("q3");
+});
+test("choicesFromQuestion editor doesn't list questions that copy choices from the edited question, Bug#8096", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { type: "checkbox", name: "q1" },
+      { type: "checkbox", name: "q2", choicesFromQuestion: "q1" },
+      { type: "checkbox", name: "q3", choicesFromQuestion: "q2" },
+      { type: "checkbox", name: "q4" }
+    ]
+  });
+  const getChoiceValues = (name: string): Array<string> => {
+    const propertyGrid = new PropertyGridModelTester(survey.getQuestionByName(name));
+    const editor = <QuestionDropdownModel>propertyGrid.survey.getQuestionByName("choicesFromQuestion");
+    return editor.choices.map(item => item.value);
+  };
+  expect(getChoiceValues("q1"), "q1: q2 and q3 copy choices from q1 directly or through q2").toEqual(["q4"]);
+  expect(getChoiceValues("q2"), "q2: q3 copies choices from q2").toEqual(["q1", "q4"]);
+  expect(getChoiceValues("q3"), "q3: nobody copies choices from q3").toEqual(["q1", "q2", "q4"]);
+  expect(getChoiceValues("q4"), "q4: nobody copies choices from q4").toEqual(["q1", "q2", "q3"]);
+});
+test("choicesFromQuestion editor handles an existing circular reference, Bug#8096", () => {
+  const survey = new SurveyModel({
+    elements: [
+      { type: "checkbox", name: "q1", choicesFromQuestion: "q2" },
+      { type: "checkbox", name: "q2", choicesFromQuestion: "q1" },
+      { type: "checkbox", name: "q3" }
+    ]
+  });
+  const propertyGrid = new PropertyGridModelTester(survey.getQuestionByName("q1"));
+  const editor = <QuestionDropdownModel>propertyGrid.survey.getQuestionByName("choicesFromQuestion");
+  expect(editor.choices.map(item => item.value)).toEqual(["q2", "q3"]);
 });
 
 test("check Fast Entry for Rating", () => {
@@ -1608,7 +1805,7 @@ test("property-grid-setup disable for multiple", () => {
   expect(action).toBeTruthy();
   expect(action.enabled).toBeFalsy();
 });
-test("property-grid-setup disable for non-default locale", () => {
+test("property-grid-setup is not disabled by the editor locale, Bug#7935", () => {
   const question1 = new QuestionDropdownModel("q1");
   question1.choices = [1, 2, 3];
   const propertyGrid = new PropertyGridModelTester(question1);
@@ -1620,14 +1817,53 @@ test("property-grid-setup disable for non-default locale", () => {
   expect(action.enabled).toBeTruthy();
 
   editorLocalization.currentLocale = "de";
-  const propertyGrid2 = new PropertyGridModelTester(question1);
-  const choicesQuestion2 = <QuestionMatrixDynamicModel>(
-    propertyGrid2.survey.getQuestionByName("choices")
-  );
+  try {
+    const propertyGrid2 = new PropertyGridModelTester(question1);
+    const choicesQuestion2 = <QuestionMatrixDynamicModel>(
+      propertyGrid2.survey.getQuestionByName("choices")
+    );
+    const action2 = choicesQuestion2.getTitleToolbar().getActionById("property-grid-setup");
+    expect(action2).toBeTruthy();
+    expect(action2.enabled).toBeTruthy();
+  } finally {
+    editorLocalization.currentLocale = "";
+  }
+});
+test("property-grid-setup should not be disabled by the Creator UI locale, Bug#7935", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [{ type: "dropdown", name: "q1", choices: [1, 2, 3] }]
+  };
+  creator.locale = "de";
+  try {
+    creator.selectQuestionByName("q1");
+    const choicesQuestion = <QuestionMatrixDynamicModel>creator.propertyGrid.getQuestionByName("choices");
+    expect(choicesQuestion).toBeTruthy();
+    const action = choicesQuestion.getTitleToolbar().getActionById("property-grid-setup");
+    expect(action).toBeTruthy();
+    expect(creator.survey.locale).toBeFalsy();
+    expect(action.enabled).toBeTruthy();
+  } finally {
+    creator.locale = "";
+  }
+});
+test("property-grid-setup should be disabled for a non-default survey locale, Bug#7935", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [{ type: "dropdown", name: "q1", choices: [1, 2, 3] }]
+  };
+  creator.selectQuestionByName("q1");
+  const choicesQuestion = <QuestionMatrixDynamicModel>creator.propertyGrid.getQuestionByName("choices");
+  expect(choicesQuestion.getTitleToolbar().getActionById("property-grid-setup").enabled).toBeTruthy();
+
+  creator.survey.locale = "de";
+  //re-create the property grid to make sure the action state is re-calculated
+  creator.selectElement(creator.survey);
+  creator.selectQuestionByName("q1");
+  const choicesQuestion2 = <QuestionMatrixDynamicModel>creator.propertyGrid.getQuestionByName("choices");
   const action2 = choicesQuestion2.getTitleToolbar().getActionById("property-grid-setup");
   expect(action2).toBeTruthy();
   expect(action2.enabled).toBeFalsy();
-  editorLocalization.currentLocale = "";
 });
 test("options.onSetPropertyEditorOptionsCallback - allowBatchEdit", () => {
   const options = new EmptySurveyCreatorOptions();
@@ -2697,15 +2933,18 @@ test("property editor show help as description", () => {
   expect(actions).toHaveLength(2);
   expect(actions[0].id).toEqual("property-grid-help");
   expect(actions[0].iconName).toEqual("icon-description");
+  expect(actions[0].getTooltip()).toEqual("Show description");
   expect(defaultValueExpressionQuestion.descriptionLocation).toEqual("hidden");
   actions[0].action();
   expect(defaultValueExpressionQuestion.descriptionLocation).toEqual(
     "underTitle"
   );
   expect(actions[0].iconName).toEqual("icon-description-hide");
+  expect(actions[0].getTooltip()).toEqual("Hide description");
   actions[0].action();
   expect(defaultValueExpressionQuestion.descriptionLocation).toEqual("hidden");
   expect(actions[0].iconName).toEqual("icon-description");
+  expect(actions[0].getTooltip()).toEqual("Show description");
 });
 test("Use maxLength property attribute", () => {
   Serializer.findProperty("question", "name").maxLength = 10;
@@ -2800,8 +3039,8 @@ test("Show empty rows template if there is no rows", () => {
   );
   expect(propEditorQuestion.hideColumnsIfEmpty).toBeTruthy();
   expect(propEditorQuestion.renderedTable.showTable).toBeFalsy();
-  expect(propEditorQuestion.noRowsText).toEqual("You don't have any triggers yet");
-  expect(propEditorQuestion.addRowText).toEqual("Add new trigger");
+  expect(propEditorQuestion.noRowsText).toEqual("No triggers");
+  expect(propEditorQuestion.addRowText).toEqual("Add trigger");
 
   propertyGrid = new PropertyGridModelTester(survey.getQuestionByName("q1"));
   propEditorQuestion = <QuestionMatrixDynamicModel>(
@@ -2809,8 +3048,8 @@ test("Show empty rows template if there is no rows", () => {
   );
   expect(propEditorQuestion.hideColumnsIfEmpty).toBeTruthy();
   expect(propEditorQuestion.renderedTable.showTable).toBeFalsy();
-  expect(propEditorQuestion.noRowsText).toEqual("You don't have any choices yet");
-  expect(propEditorQuestion.addRowText).toEqual("Add new choice");
+  expect(propEditorQuestion.noRowsText).toEqual("No choices");
+  expect(propEditorQuestion.addRowText).toEqual("Add choice");
 });
 test("Espace new line and tabs, Bug#6818", () => {
   PropertyGridEditorCollection.register(new PropertyGridEditorExpression());
@@ -2988,6 +3227,35 @@ test("Has no narrow style after invisible question", () => {
   expect(correctAnswerQuestion.cssRoot.indexOf("spg-row-narrow__question") > -1).toBeFalsy();
   defaultValueProperty.visible = oldVisible;
 });
+test("Narrow style updates when a visibleIf property between booleans changes visibility", () => {
+  Serializer.addProperty("question", {
+    name: "gapText",
+    visibleIf: (obj: any) => obj.inputType === "color"
+  });
+  try {
+    const question = new QuestionTextModel("q1");
+    const propertyGrid = new PropertyGridModelTester(question, undefined, {
+      generateOtherTab: false,
+      classes: {
+        question: {
+          properties: ["isRequired", "gapText", "readOnly"]
+        }
+      }
+    });
+    const gapText = propertyGrid.survey.getQuestionByName("gapText");
+    const readOnlyQuestion = propertyGrid.survey.getQuestionByName("readOnly");
+    expect(gapText.isVisible).toBeFalsy();
+    expect(readOnlyQuestion.cssRoot.indexOf("spg-row-narrow__question") > -1).toBeTruthy();
+    question.inputType = "color";
+    expect(gapText.isVisible).toBeTruthy();
+    expect(readOnlyQuestion.cssRoot.indexOf("spg-row-narrow__question") > -1).toBeFalsy();
+    question.inputType = "text";
+    expect(gapText.isVisible).toBeFalsy();
+    expect(readOnlyQuestion.cssRoot.indexOf("spg-row-narrow__question") > -1).toBeTruthy();
+  } finally {
+    Serializer.removeProperty("question", "gapText");
+  }
+});
 test("nextToProperty on the same line", () => {
   const maxProperty = Serializer.findProperty("text", "max");
   const oldNextToProperty = maxProperty.nextToProperty;
@@ -3035,6 +3303,7 @@ test("isSupportGrouping", () => {
 
 test("QuestionLinkValueModel showClear #2563", (): any => {
   const q = new QuestionLinkValueModel("q1");
+  expect(q.getTitleActions()).toHaveLength(0);
   expect(q.showClear).toBeFalsy();
   q.value = ["one"];
   expect(q.showClear).toBeTruthy();
@@ -3172,7 +3441,7 @@ test("itemvalue[] property editor + row actions + invisible detail elements", ()
     propertyGrid.survey.getQuestionByName("choices")
   );
   const actions1 = choicesQuestion.renderedTable.rowsActions[0];
-  expect(actions1).toHaveLength(2);
+  expect(actions1).toHaveLength(3);
 
   const oldDefinition = SurveyQuestionEditorDefinition.definition["choiceitem[]@choices"].tabs;
   SurveyQuestionEditorDefinition.definition["choiceitem[]@choices"].tabs = [
@@ -3183,7 +3452,7 @@ test("itemvalue[] property editor + row actions + invisible detail elements", ()
     propertyGrid2.survey.getQuestionByName("choices")
   );
   const actions2 = choicesQuestion2.renderedTable.rowsActions[0];
-  expect(actions2).toHaveLength(1);
+  expect(actions2).toHaveLength(2);
   SurveyQuestionEditorDefinition.definition["choiceitem[]@choices"].tabs = oldDefinition;
 });
 test("choices and onCollectionItemDeleting", () => {
@@ -3566,7 +3835,8 @@ test("property with boolean type and two choices", () => {
   const propertyGrid = new PropertyGridModelTester(matrix);
   const columnLayoutQuestion = <QuestionBooleanModel>propertyGrid.survey.getQuestionByName("columnLayout");
   expect(columnLayoutQuestion.getType()).toBe("boolean");
-  expect(columnLayoutQuestion.renderAs).toBe("checkbox");
+  expect(columnLayoutQuestion.displayMode).toBe("checkbox");
+  expect(columnLayoutQuestion.renderAs).toBe("default");
   expect(columnLayoutQuestion.valueTrue).toBe("horizontal");
   expect(columnLayoutQuestion.valueFalse).toBe("vertical");
   expect(columnLayoutQuestion.labelTrue).toBe("Horizontal");
@@ -4156,7 +4426,7 @@ test("Single matrix cellType property editor", () => {
   expect(questionCellType.choices).toHaveLength(2);
   expect(questionCellType.choices[0].value).toBe("radio");
   expect(questionCellType.choices[1].value).toBe("checkbox");
-  expect(questionCellType.choices[0].text).toBe("Radio Buttons");
+  expect(questionCellType.choices[0].text).toBe("Radio buttons");
   expect(questionCellType.choices[1].text).toBe("Checkboxes");
 });
 test("The progressBarLocation property values appear unlocalized when applying a custom locale, Bug#7110", () => {
@@ -4254,4 +4524,123 @@ test("Move a property into another category by changing the category property if
 
   defaultPropertyGridDefinition.generateOtherTab = true;
   requiredTextProp.category = "";
+});
+test("Use the standalone question type definition for a cell type added into matrixDropdownColumnTypes, Bug#7976", () => {
+  matrixDropdownColumnTypes["file"] = {};
+  try {
+    const matrix = new QuestionMatrixDynamicModel("q1");
+    const column = matrix.addColumn("col1");
+    column.cellType = "file";
+    const propertyGrid = new PropertyGridModelTester(column);
+    const panels = propertyGrid.survey.getAllPanels();
+    expect(panels.map(panel => panel.name)).toStrictEqual(["general", "logic", "data", "totals", "validation"]);
+
+    const generalNames = panels[0].elements.map(el => el.name);
+    expect(generalNames.indexOf("cellType")).toBe(2);
+    ["sourceType", "allowMultiple", "maxFiles", "acceptedTypes", "maxSize"].forEach(name => {
+      expect(generalNames.indexOf(name)).toBeGreaterThan(-1);
+    });
+    ["page", "titleLocation", "startWithNewLine", "indent"].forEach(name => {
+      expect(generalNames.indexOf(name)).toBe(-1);
+    });
+    expect(panels[1].elements.map(el => el.name)).toStrictEqual(["visibleIf", "enableIf", "requiredIf",
+      "defaultValueExpression", "resetValueIf", "setValueIf", "setValueExpression"]);
+    expect(panels[4].elements.map(el => el.name)).toStrictEqual(["validators", "requiredErrorText"]);
+  } finally {
+    delete matrixDropdownColumnTypes["file"];
+  }
+});
+function getPropertyGridPanelsInfo(obj: Base): Array<{ name: string, elements: Array<string> }> {
+  const propertyGrid = new PropertyGridModelTester(obj);
+  return propertyGrid.survey.getAllPanels().map(panel => ({ name: panel.name, elements: panel.elements.map(el => el.name) }));
+}
+test("Show the wrapped question properties for a specialized question by default, Bug#8001", () => {
+  ComponentCollection.Instance.add({ name: "customfile", inheritBaseProps: true, questionJSON: { type: "file" } });
+  try {
+    const survey = new SurveyModel({ elements: [{ type: "file", name: "q1" }, { type: "customfile", name: "q2" }] });
+    // Compare the properties of the wrapped question type only, the common question properties may differ
+    const getFileProperties = (info: Array<{ name: string, elements: Array<string> }>) =>
+      info.map(panel => ({ name: panel.name, elements: panel.elements.filter(name => !Serializer.findProperty("question", name) && !!Serializer.findProperty("file", name)) }))
+        .filter(panel => panel.elements.length > 0);
+    const fileInfo = getFileProperties(getPropertyGridPanelsInfo(survey.getQuestionByName("q1")));
+    const customInfo = getFileProperties(getPropertyGridPanelsInfo(survey.getQuestionByName("q2")));
+    expect(fileInfo.some(panel => panel.elements.indexOf("allowMultiple") > -1)).toBeTruthy();
+    expect(customInfo).toStrictEqual(fileInfo);
+  } finally {
+    ComponentCollection.Instance.clear();
+  }
+});
+test("Show the wrapped question properties for a specialized question used as a cell type by default, Bug#8001", () => {
+  ComponentCollection.Instance.add({ name: "customfile", inheritBaseProps: true, questionJSON: { type: "file" } });
+  matrixDropdownColumnTypes["file"] = {};
+  matrixDropdownColumnTypes["customfile"] = {};
+  try {
+    const matrix = new QuestionMatrixDynamicModel("q1");
+    const fileColumn = matrix.addColumn("col1");
+    fileColumn.cellType = "file";
+    const customColumn = matrix.addColumn("col2");
+    customColumn.cellType = "customfile";
+    expect(customColumn.templateQuestion.getType()).toBe("customfile");
+    const fileInfo = getPropertyGridPanelsInfo(fileColumn);
+    const customInfo = getPropertyGridPanelsInfo(customColumn);
+    expect(fileInfo[0].elements.indexOf("allowMultiple")).toBeGreaterThan(-1);
+    expect(customInfo).toStrictEqual(fileInfo);
+  } finally {
+    delete matrixDropdownColumnTypes["file"];
+    delete matrixDropdownColumnTypes["customfile"];
+    ComponentCollection.Instance.clear();
+  }
+});
+test("readOnlyMode is editable next to readOnly", () => {
+  const choiceValues = (question: Question) => question.visibleChoices.map(item => item.value);
+  const choiceTexts = (question: Question) => question.visibleChoices.map(item => item.text);
+  const open = (obj: Base) => {
+    const propertyGrid = new PropertyGridModelTester(obj);
+    const question = propertyGrid.survey.getQuestionByName("readOnlyMode");
+    const readOnly = propertyGrid.survey.getQuestionByName("readOnly");
+    return { question, readOnly };
+  };
+
+  const text = new QuestionTextModel("q1");
+  const textEditor = open(text);
+  expect(textEditor.question).toBeTruthy();
+  expect(textEditor.question.title).toBe("Read-only mode");
+  expect(textEditor.question.parent.name).toBe("general");
+  const generalNames = textEditor.question.parent.elements.map(el => el.name);
+  expect(generalNames.indexOf("readOnlyMode")).toBe(generalNames.indexOf("readOnly_overridingProperty") + 1);
+  expect(choiceValues(textEditor.question)).toEqual(["default", "readonly", "view"]);
+  expect(choiceTexts(textEditor.question)).toEqual(["Inherit", "Read-only", "View"]);
+  expect(textEditor.question.value).toBe("default");
+  textEditor.question.value = "view";
+  expect(text.readOnlyMode).toBe("view");
+
+  const panel = new PanelModel("p1");
+  const panelEditor = open(panel);
+  expect(panelEditor.question.parent.name).toBe("general");
+  expect(choiceValues(panelEditor.question)).toEqual(["default", "readonly", "view"]);
+  panelEditor.question.value = "readonly";
+  expect(panel.readOnlyMode).toBe("readonly");
+
+  const page = new PageModel("page1");
+  const pageEditor = open(page);
+  expect(choiceValues(pageEditor.question)).toEqual(["default", "readonly", "view"]);
+
+  const survey = new SurveyModel();
+  const surveyEditor = open(survey);
+  expect(surveyEditor.question.title).toBe("Read-only mode");
+  expect(choiceValues(surveyEditor.question)).toEqual(["readonly", "view"]);
+  expect(choiceTexts(surveyEditor.question)).toEqual(["Read-only", "View"]);
+  expect(surveyEditor.question.value).toBe("readonly");
+  surveyEditor.question.value = "view";
+  expect(survey.readOnlyMode).toBe("view");
+
+  const matrix = new QuestionMatrixDynamicModel("m1");
+  const column = matrix.addColumn("col1");
+  const columnEditor = open(column);
+  expect(columnEditor.question.parent.name).toBe("general");
+  const columnNames = columnEditor.question.parent.elements.map(el => el.name);
+  expect(columnNames.indexOf("readOnlyMode")).toBe(columnNames.indexOf("readOnly") + 1);
+  expect(choiceValues(columnEditor.question)).toEqual(["default", "readonly", "view"]);
+  columnEditor.question.value = "view";
+  expect(column.readOnlyMode).toBe("view");
 });

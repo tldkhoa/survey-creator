@@ -1,4 +1,4 @@
-import { defaultCss, IAction, ItemValue, MatrixDropdownColumn, Question, Serializer, SurveyElement, settings as surveySettings } from "survey-core";
+import { defaultCss, getScrollBehavior, IAction, ItemValue, MatrixDropdownColumn, Question, Serializer, SurveyElement, settings as surveySettings } from "survey-core";
 import { copyCssClasses } from "./utils";
 
 const opositeValues = {
@@ -112,11 +112,17 @@ export function getQuestionFromObj(obj: SurveyElement): Question {
 }
 
 export function scrollElementIntoView(elementId: string, surveyRootElement: HTMLElement) {
-  const root = surveyRootElement?.getRootNode() || surveySettings.environment.root;
-  if (typeof Document === "undefined" || !(root instanceof Document || root instanceof ShadowRoot) || !elementId) return;
-  const el = root.getElementById(elementId);
+  if (typeof Document === "undefined" || !elementId) return;
+  let el: Element | null = null;
+  if (surveyRootElement) {
+    el = surveyRootElement.querySelector(`[id="${elementId}"]`);
+  } else {
+    const root = surveySettings.environment.root;
+    if (!(root instanceof Document || root instanceof ShadowRoot)) return;
+    el = root.getElementById(elementId);
+  }
   if (!el) return;
-  el.scrollIntoView({ behavior: "smooth", block: "center", inline: "start" });
+  el.scrollIntoView({ behavior: getScrollBehavior(), block: "center", inline: "start" });
 }
 
 export function assignDefaultClasses(destination: any, questionType: string) {

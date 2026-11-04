@@ -862,6 +862,29 @@ test("Add apostrophes to string value", () => {
   panel.getQuestionByName("questionValue").value = ["item1", 1];
   expect(editor.text).toEqual("{question1} noneof ['item1', 1]");
 });
+test("a constant on the left keeps its place in the text the condition editor gives back", () => {
+  const survey = new SurveyModel({ elements: [{ name: "q1", type: "text" }, { name: "q2", type: "text" }] });
+  const editor = new ConditionEditor(survey, survey.getQuestionByName("q2"));
+  editor.text = "1 < {q1}";
+  expect(editor.panel.panels[0].getQuestionByName("operator").value, "the row reads question first").toEqual("greater");
+  expect(editor.text).toEqual("1 < {q1}");
+});
+test("opening a constant-on-the-left condition does not modify it", () => {
+  const survey = new SurveyModel({ elements: [{ name: "q1", type: "text" }, { name: "q2", type: "text" }] });
+  const editor = new ConditionEditor(survey, survey.getQuestionByName("q2"));
+  editor.text = "1 < {q1}";
+  expect(editor.isModified("1 < {q1}"), "#1").toBe(false);
+  editor.panel.panels[0].getQuestionByName("questionValue").value = 5;
+  expect(editor.text, "#2").toEqual("5 < {q1}");
+  expect(editor.isModified("1 < {q1}"), "#3").toBe(true);
+});
+test("an operator with no mirror puts the question of a constant-on-the-left condition first", () => {
+  const survey = new SurveyModel({ elements: [{ name: "q1", type: "text" }, { name: "q2", type: "text" }] });
+  const editor = new ConditionEditor(survey, survey.getQuestionByName("q2"));
+  editor.text = "'a' = {q1}";
+  editor.panel.panels[0].getQuestionByName("operator").value = "contains";
+  expect(editor.text).toEqual("{q1} contains 'a'");
+});
 test("Parse expressions", () => {
   var survey = new SurveyModel({
     elements: [
@@ -1905,7 +1928,7 @@ test("Change the default operator", () => {
   expect(panel.getQuestionByName("operator").value).toEqual("anyof");
   settings.logic.defaultOperator = "equal";
 });
-test("Add unwrapped value if checkbox valuePropertyName is set", () => {
+test("Do not add the '-unwrapped' postfix if checkbox valuePropertyName is set", () => {
   var survey = new SurveyModel({
     elements: [
       { type: "checkbox", name: "q1", choices: ["apple", "banana", "orange"], valuePropertyName: "fruit" },
@@ -1919,7 +1942,7 @@ test("Add unwrapped value if checkbox valuePropertyName is set", () => {
   expect(panel.getQuestionByName("operator").value).toEqual("allof");
   const qName = <QuestionCheckboxModel>panel.getQuestionByName("questionName");
   expect(qName.choices).toHaveLength(1);
-  expect(qName.choices[0].value).toBe("q1-unwrapped");
+  expect(qName.choices[0].value).toBe("q1");
   expect(qName.choices[0].text).toBe("q1");
   const qValue = <QuestionCheckboxModel>panel.getQuestionByName("questionValue");
   expect(qValue.valuePropertyName).toBeFalsy();
@@ -1929,6 +1952,10 @@ test("Add unwrapped value if checkbox valuePropertyName is set", () => {
   qValue.renderedValue = ["banana"];
   editor.apply();
   expect(q2.visibleIf).toBe("{q1-unwrapped} allof ['banana']");
+  qName.value = "q1";
+  (<QuestionCheckboxModel>panel.getQuestionByName("questionValue")).renderedValue = ["apple"];
+  editor.apply();
+  expect(q2.visibleIf).toBe("{q1} allof ['apple']");
 });
 test("Condition editor and question value cssClasses", () => {
   ComponentCollection.Instance.add({ name: "comp1", questionJSON: { "type": "dropdown", name: "q", choices: [1, 2, 3] } });
@@ -2566,4 +2593,30 @@ test("questionValue title is invisible on selecting a calculated value, Bug#7862
   const calcQuestionValue = <QuestionTextModel>panel.getQuestionByName("questionValue");
   expect(calcQuestionValue.hasTitle).toBe(false);
   expect(calcQuestionValue.placeholder).toBe("Enter a value...");
+});
+test("Condition value for a choice question with showCommentArea in choices, Bug#7955", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "checkbox",
+        name: "equipment",
+        choices: [
+          "Desktop computer",
+          { value: "Laptop", showCommentArea: true },
+          "Docking station"
+        ]
+      },
+      { type: "dropdown", name: "building", choices: ["A building", "B building"] }
+    ]
+  });
+  const editor = new ConditionEditor(survey, survey.getQuestionByName("building"), new EmptySurveyCreatorOptions(), "visibleIf");
+  const panel = editor.panel.panels[0];
+  panel.getQuestionByName("questionName").value = "equipment";
+  panel.getQuestionByName("operator").value = "anyof";
+  const questionValue = <QuestionCheckboxModel>panel.getQuestionByName("questionValue");
+  expect(questionValue.getType()).toEqual("checkbox");
+  questionValue.selectItem(questionValue.choices[0], true);
+  questionValue.selectItem(questionValue.choices[1], true);
+  expect(JSON.stringify(questionValue.value)).toEqual(JSON.stringify(["Desktop computer", "Laptop"]));
+  expect(editor.text).toEqual("{equipment} anyof ['Desktop computer', 'Laptop']");
 });

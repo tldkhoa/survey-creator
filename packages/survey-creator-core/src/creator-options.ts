@@ -1,3 +1,5 @@
+import { ISurveyVariablePresets } from "survey-core";
+
 /**
  * Survey Creator configuration. Pass it as an argument to the `SurveyCreator`/`SurveyCreatorModel` constructor:
  *
@@ -47,6 +49,20 @@ export interface ICreatorOptions {
    * @see clearTranslationsOnSourceTextChange
    */
   showTranslationTab?: boolean;
+  // Specifies how the Translation tab edits translations:
+  // "multipleLanguages" - a grid of translatable strings with a column per selected language,
+  // "sideBySide" - two design-mode instances of the edited survey rendered side by side:
+  // a read-only source language on the left and an inline-editable target language on the right.
+  translationMode?: "multipleLanguages" | "sideBySide";
+  // How the side-by-side Translation tab renders its editing surface; applies only if
+  // translationMode is "sideBySide": "form" - two design-mode survey instances side by side,
+  // "grid" - a translation grid with a source and a target locale column.
+  translationSideBySideView?: "form" | "grid";
+  // How the two panes of the form view are arranged; applies only if translationMode is
+  // "sideBySide" and translationSideBySideView is "form":
+  // "horizontal" - the source pane left of the target pane, "vertical" - the source pane
+  // above the target pane. Default value: "horizontal".
+  translationFormViewOrientation?: "horizontal" | "vertical";
   /**
    * Specifies whether to display the [Themes](https://surveyjs.io/survey-creator/documentation/end-user-guide/user-interface#themes-tab) tab.
    *
@@ -79,6 +95,7 @@ export interface ICreatorOptions {
   autoSaveEnabled?: boolean;
   /**
    * @deprecated Use the [`autoSaveEnabled`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#autoSaveEnabled) property instead.
+   * @hidden
    */
   isAutoSave?: boolean;
   /**
@@ -96,6 +113,7 @@ export interface ICreatorOptions {
   showSurveyHeader?: boolean;
   /**
    * @deprecated Use the [`showSurveyHeader`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#showSurveyHeader) property instead.
+   * @hidden
    */
   showSurveyTitle?: boolean;
   /**
@@ -111,6 +129,7 @@ export interface ICreatorOptions {
   logicAllowTextEditExpressions?: boolean;
   /**
    * @deprecated Use the [`logicAllowTextEditExpressions`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#logicAllowTextEditExpressions) property instead.
+   * @hidden
    */
   allowEditExpressionsInTextEditor?: boolean;
   /**
@@ -151,15 +170,17 @@ export interface ICreatorOptions {
   previewAllowSelectPage?: boolean;
   /**
    * @deprecated Use the [`previewAllowSelectPage`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#previewAllowSelectPage) property instead.
+   * @hidden
    */
   showPagesInPreviewTab?: boolean;
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
-   * @since 2.0.0
+   * @hidden
    */
   previewTheme?: string;
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
+   * @hidden
    */
   themeForPreview?: string;
   /**
@@ -171,6 +192,7 @@ export interface ICreatorOptions {
   previewAllowSimulateDevices?: boolean;
   /**
    * @deprecated Use the [`previewAllowSimulateDevices`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#previewAllowSimulateDevices) property instead.
+   * @hidden
    */
   showSimulatorInPreviewTab?: boolean;
   /**
@@ -196,6 +218,7 @@ export interface ICreatorOptions {
   previewAllowSelectLanguage?: boolean | string;
   /**
    * @deprecated Use the [`previewAllowSelectLanguage`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#previewAllowSelectLanguage) property instead.
+   * @hidden
    */
   showDefaultLanguageInPreviewTab?: boolean | string;
   /**
@@ -207,14 +230,17 @@ export interface ICreatorOptions {
   previewAllowHiddenElements?: boolean;
   /**
    * @deprecated Use the [`previewAllowHiddenElements`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#previewAllowHiddenElements) property instead.
+   * @hidden
    */
   showInvisibleElementsInPreviewTab?: boolean;
   /**
    * @deprecated Use the [`useElementTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#useElementTitles) property instead.
+   * @hidden
    */
   showObjectTitles?: boolean;
   /**
    * @deprecated Use the [`useElementTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#useElementTitles) property instead.
+   * @hidden
    */
   showTitlesInExpressions?: boolean;
   /**
@@ -283,22 +309,27 @@ export interface ICreatorOptions {
   maxRateValues?: number;
   /**
    * @deprecated Use the [`maxColumns`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#maxColumns) property instead.
+   * @hidden
    */
   maximumColumnsCount?: number;
   /**
    * @deprecated Use the [`minChoices`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#minChoices) property instead.
+   * @hidden
    */
   minimumChoicesCount?: number;
   /**
    * @deprecated Use the [`maxChoices`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#maxChoices) property instead.
+   * @hidden
    */
   maximumChoicesCount?: number;
   /**
    * @deprecated Use the [`maxRows`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#maxRows) property instead.
+   * @hidden
    */
   maximumRowsCount?: number;
   /**
    * @deprecated Use the [`maxRateValues`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#maxRateValues) property instead.
+   * @hidden
    */
   maximumRateValues?: number;
 
@@ -311,6 +342,7 @@ export interface ICreatorOptions {
   logicMaxItemsInCondition?: number;
   /**
    * @deprecated Use the [`logicMaxItemsInCondition`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#logicMaxItemsInCondition) property instead.
+   * @hidden
    */
   maxLogicItemsInCondition?: number;
 
@@ -367,11 +399,12 @@ export interface ICreatorOptions {
 
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
-   * @since 2.0.0
+   * @hidden
    */
   previewAllowSelectTheme?: boolean;
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
+   * @hidden
    */
   allowChangeThemeInPreview?: boolean;
   /**
@@ -532,11 +565,11 @@ export interface ICreatorOptions {
   /**
    * Specifies how deeply choice options in Radio Button Group and Checkboxes questions can contain nested survey content such as questions or panels.
    *
-   * - 0 - Disables content nesting for choice options (default).
+   * - 0 - Disables content nesting for choice options.
    * - 1 - Allows first-level choice options to contain survey elements.
-   * - 2 - Allows first- and second-level choice options to contain survey elements, and so on.
+   * - 2 - Allows first- and second-level choice options to contain survey elements, and so on (default).
    *
-   * Default value: 0
+   * Default value: 2
    *
    * [View Demo](https://surveyjs.io/survey-creator/examples/nest-sub-questions-within-choice-options/ (linkStyle))
    * @since 2.3.11
@@ -576,6 +609,8 @@ export interface ICreatorOptions {
    * @since 2.5.7
    */
   expressionsValidateSemantics?: boolean;
+  // how many times the expression assistant asks the AI to correct a result with errors (default: 1)
+  expressionAssistantFixAttempts?: number;
   /**
    * Specifies whether to display language names in English rather than in their native form.
    *
@@ -583,4 +618,90 @@ export interface ICreatorOptions {
    * @since 2.5.19
    */
   useEnglishLanguageNames?: boolean;
+  /**
+   * Defines custom survey variables and named presets that assign values to them.
+   *
+   * Survey Creator makes the variables available in condition editors. In the Preview tab, users can select a preset to test the survey with the corresponding variable values. If the configuration includes a variable definition, users can also view and edit presets in a structured UI.
+   *
+   * The `variablePresets` object can include the following properties:
+   *
+   * - `definition`: `object`\
+   * A survey JSON definition whose questions describe the variables. Question names identify variables, while question types, choices, and validators configure the preset editor. If omitted, users can only view the active preset as a raw JSON object.
+   *
+   * - `presets`: `Array<{ name: string, description?: string, variables: object }>`\
+   * An array of named variable presets. Presets can be hard-coded in the application or stored on a server and loaded on the client.
+   *
+   * The following example configures `variablePresets` with two variables&mdash;`customerTier` and `isAccountAdmin`&mdash;and three presets&mdash;"Basic member", "Premium member", and "Premium administrator". In the preset editor UI, `customerTier` is displayed as a dropdown with two choice options, and `isAccountAdmin` is displayed as a Boolean editor.
+   *
+   * ```js
+   * import { SurveyCreatorModel } from "survey-creator-core";
+   *
+   * const variablePresets = {
+   *   "definition": {
+   *     "elements": [
+   *       {
+   *         "type": "dropdown",
+   *         "name": "customerTier",
+   *         "title": "Customer plan",
+   *         "isRequired": true,
+   *         "choices": [
+   *           {
+   *             "value": "basic",
+   *             "text": "Basic"
+   *           },
+   *           {
+   *             "value": "premium",
+   *             "text": "Premium"
+   *           }
+   *         ]
+   *       },
+   *       {
+   *         "type": "boolean",
+   *         "name": "isAccountAdmin",
+   *         "title": "Account administrator",
+   *         "isRequired": true
+   *       }
+   *     ]
+   *   },
+   *   "presets": [
+   *     {
+   *       "name": "Basic member",
+   *       "description": "A Basic customer without access to account billing.",
+   *       "variables": {
+   *         "customerTier": "basic",
+   *         "isAccountAdmin": false
+   *       }
+   *     },
+   *     {
+   *       "name": "Premium member",
+   *       "description": "A Premium customer with priority support, but no access to account billing.",
+   *       "variables": {
+   *         "customerTier": "premium",
+   *         "isAccountAdmin": false
+   *       }
+   *     },
+   *     {
+   *       "name": "Premium administrator",
+   *       "description": "A Premium customer with priority support and access to account billing.",
+   *       "variables": {
+   *         "customerTier": "premium",
+   *         "isAccountAdmin": true
+   *       }
+   *     }
+   *   ]
+   * };
+   *
+   * const creatorOptions = {
+   *   // ...
+   *   variablePresets: variablePresets
+   * };
+   * const creator = new SurveyCreatorModel(creatorOptions);
+   * ```
+   *
+   * [Demo: Preview Surveys with Runtime Variables](/survey-creator/examples/test-runtime-dependent-survey-logic/ (linkStyle))
+   * @see [SurveyCreatorModel.onVariablePresetsChanged](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onVariablePresetsChanged)
+   * @see [SurveyCreatorModel.onVariablePresetEditing](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onVariablePresetEditing)
+   * @since 3.1.1
+   */
+  variablePresets?: ISurveyVariablePresets;
 }

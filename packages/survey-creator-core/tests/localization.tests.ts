@@ -323,7 +323,7 @@ test("Support preset locale strings", () => {
   editorLocalization.defaultLocale = "";
 });
 test("All properties should be in English translation", () => {
-  const classes = ["survey", "matrixdropdown", "calculatedvalue", "choicesByUrl", "multipletextitem"];
+  const classes = ["survey", "matrixdropdown", "calculatedvalue", "choicesByUrl", "multipletextitem", "sortcriterion"];
   const addClasses = (baseClassName: string): void => {
     classes.push(baseClassName);
     Serializer.getChildrenClasses(baseClassName, true).forEach((qType) => {
@@ -362,6 +362,10 @@ test("All properties should be in English translation", () => {
       }
     });
   });
+  if (errors.length > 0) {
+    //eslint-disable-next-line no-console
+    console.log("error ", errors[0]);
+  }
   expect(errors).toHaveLength(0);
 });
 test("getLocaleStrings function, Bug#6754", () => {

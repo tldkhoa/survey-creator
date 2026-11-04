@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { url, test, expect, getToolboxItemByText, setJSON } from "../helper";
+import { url, test, expect, getToolboxItemByText, setJSON, objectSelectorButton } from "../helper";
 
 const title = "Creator";
 
@@ -14,6 +14,14 @@ test.describe(title, () => {
   });
 
   test("Creator dispose", async ({ page }) => {
+    // Popups render their tree when they open first, so open and close one before dispose.
+    const objectSelectorPopup = page.locator(".sv-popup.svc-object-selector");
+    await objectSelectorButton(page).click();
+    await expect(objectSelectorPopup).toBeVisible();
+    // Escape is handled by the popup, so wait until it moves the focus inside.
+    await expect(objectSelectorPopup.locator(".sd-menu-item").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(objectSelectorPopup).not.toBeVisible();
     await expect(page.locator(".sv-popup").first()).toHaveCount(1);
     await page.evaluate(() => {
       window["creator"].dispose();
@@ -26,7 +34,7 @@ test.describe(title, () => {
     await getToolboxItemByText(page, "Single-Line Input").click();
     await getVisibleElement(page, ".svc-question__content").click({ position: { x: 100, y: 100 } });
     await expect(page.locator(".sv-string-viewer").getByText("Visible", { exact: true })).toHaveCount(1);
-    await page.locator(".svc-question__content--selected .svc-question__content-actions .sv-action").locator('button[title="Delete"]').click();
+    await page.locator(".svc-question__content--selected .svc-question__content-actions").getByRole("button", { name: "Delete" }).click();
     await page.waitForTimeout(2000);
     await expect(page.locator(".sv-string-viewer").getByText("Show the title", { exact: true })).toHaveCount(0);
   });
@@ -69,7 +77,8 @@ test.describe(title, () => {
     };
 
     const getActionByText = (text: string) => {
-      return page.locator(`.svc-question__content--selected button[title="${text}"]`);
+      const role = text === "Required" ? "checkbox" : "button";
+      return page.locator(".svc-question__content--selected").getByRole(role, { name: text });
     };
     await setJSON(page, json);
     await page.locator(".sv-string-editor").getByText("question2").click();

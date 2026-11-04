@@ -7,7 +7,7 @@ import svgLoader from "svg-inline-loader";
 
 import process from "process";
 import pkg from "./package.json" with { type: "json" };
-import { createEsmConfig, createUmdConfig, createCssConfig } from "../../rollup.helpers.mjs";
+import { createEsmConfig, createUmdConfig } from "../../rollup.helpers.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const buildPath = resolve(__dirname, "build");
@@ -15,7 +15,8 @@ const buildPath = resolve(__dirname, "build");
 const buildPlatformJson = {
   name: pkg.name,
   version: pkg.version,
-  description: "A framework-independent core package of the SurveyJS Survey Creator component. With Survey Creator, you can visually design complex, interactive JSON forms and surveys in a drag-and-drop interface.",
+  description: "Framework-independent core of SurveyJS Survey Creator, an embeddable drag-and-drop form builder. Holds the editor model, design surface, toolbox, property grid, and logic/theme editors. Pair it with survey-creator-react, -angular, -vue, or -js to render.",
+  author: "DevSoft Baltic OU <info@devsoftbaltic.com>",
   homepage: "https://surveyjs.io/",
   license: "SEE LICENSE IN LICENSE",
   licenseUrl: "https://surveyjs.io/licensing",
@@ -23,21 +24,28 @@ const buildPlatformJson = {
     "survey",
     "form",
     "surveyjs",
-    "survey-library",
-    "form-builder",
-    "dynamic-form-builder",
-    "drag-and-drop-form-builder",
-    "form-library",
-    "form-management",
-    "questionnaire",
-    "data-collection",
-    "ui-component",
-    "json",
-    "json-schema",
     "survey-creator",
     "survey-builder",
-    "client-side",
-    "frontend",
+    "survey-editor",
+    "form-builder",
+    "form-editor",
+    "json-form-builder",
+    "json-form-editor",
+    "json-forms",
+    "drag-and-drop-form-builder",
+    "visual-form-builder",
+    "no-code-form-builder",
+    "dynamic-form-builder",
+    "conditional-logic",
+    "embeddable",
+    "questionnaire",
+    "data-collection",
+    "bootstrap",
+    "bootswatch",
+    "mui",
+    "material-ui",
+    "shadcn",
+    "shadcn-ui",
     "javascript",
     "typescript"
   ],
@@ -70,6 +78,7 @@ const buildPlatformJson = {
       "require": "./survey-creator-core.js"
     },
     "./*.css": "./*.css",
+    "./images/*": "./images/*",
     "./survey-creator-core.i18n": {
       "import": "./fesm/survey-creator-core.i18n.mjs",
       "require": "./survey-creator-core.i18n.js"
@@ -96,13 +105,61 @@ const buildPlatformJson = {
       "types": "./themes/*.d.ts",
       "default": "./themes/*.js",
     },
+    "./ui-presets": {
+      "types": "./ui-presets/index.d.ts",
+      "import": "./fesm/ui-presets/index.mjs",
+      "require": "./ui-presets/index.js"
+    },
+    "./ui-presets/index": {
+      "types": "./ui-presets/index.d.ts",
+      "import": "./fesm/ui-presets/index.mjs",
+      "require": "./ui-presets/index.js"
+    },
+    "./ui-presets/*": {
+      "types": "./ui-presets/*.d.ts",
+      "default": "./ui-presets/*.js",
+    },
+    "./collaboration": {
+      "types": "./collaboration/index.d.ts",
+      "import": "./fesm/collaboration.mjs",
+      "require": "./collaboration.js"
+    },
+    "./ui-preset-editor": {
+      "types": "./ui-preset-editor/index.d.ts",
+      "import": "./fesm/ui-preset-editor.mjs",
+      "require": "./ui-preset-editor.js"
+    },
+    "./ui-preset-editor/i18n": {
+      "import": "./fesm/ui-preset-editor/i18n/index.mjs",
+      "require": "./ui-preset-editor/i18n/index.js"
+    },
+    "./ui-preset-editor/i18n/*": {
+      "import": "./fesm/ui-preset-editor/i18n/*.mjs",
+      "require": "./ui-preset-editor/i18n/*.js"
+    },
   },
   devDependencies: {},
 };
 
+// The stylesheets reference these as url(images/...) instead of inlining them, so the
+// files have to sit next to the emitted CSS. Copied unconditionally: a dev build needs
+// them just as much as a release one. Only the raster images are copied from src/images,
+// the svg icons there go through svg-inline-loader instead. No fonts are copied: the
+// @font-face rules and the woff2 files they point at come from survey-core, whose
+// stylesheet always accompanies the creator's own.
+function copyStyleAssets() {
+  fs.mkdirSync(resolve(buildPath, "images"), { recursive: true });
+  for (const name of fs.readdirSync(resolve(__dirname, "src/images"))) {
+    if (!name.endsWith(".png")) continue;
+    fs.copyFileSync(resolve(__dirname, "src/images", name), resolve(buildPath, "images", name));
+  }
+}
+copyStyleAssets();
+
 if (process.env.emitNonSourceFiles === "true") {
   fs.mkdirSync(buildPath, { recursive: true });
   fs.copyFileSync("./README.md", resolve(buildPath, "README.md"));
+  fs.copyFileSync("./LICENSE", resolve(buildPath, "LICENSE"));
   fs.writeFileSync(
     resolve(buildPath, "package.json"),
     JSON.stringify(buildPlatformJson, null, 2),
@@ -140,36 +197,21 @@ export default async (options) => {
         "iconsV1": imagesV1,
         "iconsV2": imagesV2
       },
-      emitCss: resolve(buildPath, "survey-creator-core.fontless.css"),
-      noEmitOnError: !options.watch
-    }),
-    createCssConfig({
-      input: {
-        "fonts.fontless": resolve(__dirname, "./src/entries/fonts.scss")
+      emitCss: resolve(buildPath, "survey-creator-core.css"),
+      // survey-creator-core.fontless.css was the same stylesheet minus the @font-face
+      // rules. Nobody declares them any more - not the creator and not survey-core, the
+      // host page supplies the faces - so the two files are identical and the name is kept
+      // as an alias for consumers that already reference it.
+      onCloseBundle: () => {
+        const suffixes = process.env.emitMinified === "true" ? [".css", ".min.css"] : [".css"];
+        for (const suffix of suffixes) {
+          const emitted = resolve(buildPath, `survey-creator-core${suffix}`);
+          if (fs.existsSync(emitted)) {
+            fs.copyFileSync(emitted, resolve(buildPath, `survey-creator-core.fontless${suffix}`));
+          }
+        }
       },
-      dir: buildPath,
-      emitMinified: process.env.emitMinified === "true",
-      version: pkg.version,
-      watchFiles: [resolve(buildPath, "survey-creator-core.fontless.css")],
-      onCloseBundle: async() => {
-        for (const path of [resolve(buildPath, "survey-creator-core.css"), resolve(buildPath, "survey-creator-core.min.css")]) {
-          if (fs.existsSync(path)) {
-            fs.unlinkSync(path);
-          }
-        }
-        for (const name of ["fonts.fontless", "survey-creator-core.fontless"]) {
-          fs.appendFileSync(
-            resolve(buildPath, "survey-creator-core.css"),
-            fs.readFileSync(resolve(buildPath, `${name}.css`))
-          );
-          if (process.env.emitMinified === "true") {
-            fs.appendFileSync(
-              resolve(buildPath, "survey-creator-core.min.css"),
-              fs.readFileSync(resolve(buildPath, `${name}.min.css`))
-            );
-          }
-        }
-      }
+      noEmitOnError: !options.watch
     }),
     createEsmConfig({
       version: pkg.version,
@@ -182,6 +224,7 @@ export default async (options) => {
         "iconsV2": imagesV2
       },
       emitCss: false,
+      useEsbuild: true,
       noEmitOnError: !options.watch
     })
   ];

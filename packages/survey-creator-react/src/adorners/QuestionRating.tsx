@@ -1,7 +1,7 @@
 import * as React from "react";
-import { Base } from "survey-core";
+import { Action, Base } from "survey-core";
 import { QuestionRatingAdornerViewModel } from "survey-creator-core";
-import { attachKey2click, ReactElementFactory, SvgIcon } from "survey-react-ui";
+import { attachKey2click, ReactElementFactory, SurveyActionBar, SvgIcon } from "survey-react-ui";
 import { QuestionAdornerComponentProps } from "./Question";
 import { CreatorModelElement } from "../ModelElement";
 
@@ -9,6 +9,9 @@ export class QuestionRatingAdornerComponent extends CreatorModelElement<Question
   private modelValue: QuestionRatingAdornerViewModel;
 
   protected createModel(props: any): void {
+    if (this.modelValue && !this.modelValue.isDisposed) {
+      this.modelValue.dispose();
+    }
     this.modelValue = this.createQuestionViewModel(props);
   }
   protected createQuestionViewModel(props: any): QuestionRatingAdornerViewModel {
@@ -30,28 +33,24 @@ export class QuestionRatingAdornerComponent extends CreatorModelElement<Question
   protected getStateElement(): Base {
     return this.model;
   }
+  componentDidMount(): void {
+    // React StrictMode mounts the same component again after
+    // componentWillUnmount disposed its model.
+    if (this.modelValue.isDisposed) {
+      this.createModel(this.props);
+      this.forceUpdate();
+    }
+    super.componentDidMount();
+  }
+  componentWillUnmount(): void {
+    super.componentWillUnmount();
+    this.modelValue.dispose();
+  }
   protected renderElement(): React.JSX.Element {
     const model = this.ratingModel;
     return (<>
       <div className="svc-rating-question-content">
-        <div className={model.controlsClassNames}>
-          {model.allowRemove ? attachKey2click(<span
-            role="button"
-            className={model.removeClassNames}
-            aria-label={model.removeTooltip}
-            onClick={() => model.removeItem(model)}
-          >
-            <SvgIcon size={"auto"} iconName={"icon-remove_16x16"} title={model.removeTooltip}></SvgIcon>
-          </span>) : null}
-          {model.allowAdd ? attachKey2click(<span
-            role="button"
-            className={model.addClassNames}
-            aria-label={model.addTooltip}
-            onClick={() => model.addItem(model)}
-          >
-            <SvgIcon size={"auto"} iconName={"icon-add_16x16"} title={model.addTooltip}></SvgIcon>
-          </span>) : null}
-        </div>
+        <SurveyActionBar model={model.rateActionsContainer} />
         {this.props.element}
       </div>
     </>);

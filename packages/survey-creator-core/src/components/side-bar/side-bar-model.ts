@@ -1,4 +1,4 @@
-import { Base, property, Action, ComputedUpdater, propertyArray, AnimationBoolean, IAnimationConsumer, CssClassBuilder } from "survey-core";
+import { Base, property, Action, ComputedUpdater, propertyArray, AnimationBoolean, IAnimationConsumer, toCssClasses } from "survey-core";
 import { getLocString } from "../../editorLocalization";
 import { SurveyCreatorModel } from "../../creator-base";
 import { SidebarPageModel } from "./side-bar-page-model";
@@ -26,19 +26,23 @@ export class SidebarModel extends Base {
   @property({ defaultValue: false }) flyoutMode: boolean;
   @property({ defaultValue: false }) narrowMode: boolean;
   @property() hideSideBarVisibilityControlActions: boolean;
+  // A tab may ask for the narrowest possible sidebar (the css sets width to 0, so the
+  // container falls back to its min-width). The user can still resize it afterwards.
+  @property({ defaultValue: false }) useMinWidth: boolean;
 
   @property() sideAreaComponentName: string;
   @property() sideAreaComponentData: any;
 
   private rootElement: HTMLElement;
   public get rootCss(): string {
-    return new CssClassBuilder()
-      .append("svc-side-bar")
-      .append("svc-side-bar--flyout", this.flyoutPanelMode)
-      .append("svc-side-bar--narrow", this.narrowMode)
-      .append("svc-side-bar--mobile", this.creator.isMobileView)
-      .append("svc-side-bar--side-area", !!this.sideAreaComponentName)
-      .toString();
+    return toCssClasses(
+      "svc-side-bar",
+      this.flyoutPanelMode && "svc-side-bar--flyout",
+      this.narrowMode && "svc-side-bar--narrow",
+      this.creator.isMobileView && "svc-side-bar--mobile",
+      !!this.sideAreaComponentName && "svc-side-bar--side-area",
+      this.useMinWidth && "svc-side-bar--min-width"
+    );
   }
   public get renderRoot(): boolean {
     return this.hasVisiblePages && (!this.creator.isMobileView || this.renderedIsVisible);
@@ -145,6 +149,7 @@ export class SidebarModel extends Base {
       }
     });
     this.header.toolbar.actions.push(this._collapseAction);
+    this.header.toolbar.setActionsAppearance({ style: "neutral", mode: "tertiary", size: "small" });
     if (this.creator.allowCollapseSidebar) {
       this._expandAction = new Action({
         id: "svd-grid-expand",

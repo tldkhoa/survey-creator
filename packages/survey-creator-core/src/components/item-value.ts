@@ -8,7 +8,14 @@ import {
   DragOrClickHelper,
   Helpers,
   ITargets,
-  PanelModelBase
+  PanelModelBase,
+  Action,
+  ComputedUpdater,
+  AnimationBoolean,
+  ChoiceItem,
+  isAnimationEnabled,
+  prepareElementForVerticalAnimation,
+  cleanHtmlElementAfterAnimation
 } from "survey-core";
 import { SurveyCreatorModel } from "../creator-base";
 import { DragDropChoices } from "survey-core";
@@ -20,6 +27,7 @@ import { StringEditorConnector } from "./string-editor";
 import { ExpandCollapseManager, IExpandCollapseChoice } from "../expand-collapse-manager";
 import { SurveyHelper } from "../survey-helper";
 import { DomDocumentHelper } from "survey-core";
+import { SurveyElementAdornerBase } from "./survey-element-adorner-base";
 
 const specificChoices = {
   "noneItem": "showNoneItem",
@@ -58,32 +66,40 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
     );
     this.dragOrClickHelper = new DragOrClickHelper(this.startDragItemValue);
 
-    this.allowItemOperations = { allowDelete: undefined, allowEdit: undefined, allowAdd: undefined };
     this.collectionProperty = Serializer.findProperty(question.getType(), this.collectionPropertyName);
-    this.creator.onCollectionItemAllowingCallback(question.ownerObj || question,
-      this.collectionProperty,
-      question.visibleChoices,
-      this.item,
-      this.allowItemOperations
-    );
-    if (this.allowItemOperations.allowDelete === undefined) {
-      this.allowItemOperations.allowDelete = true;
-    }
-    if (this.allowItemOperations.allowAdd === undefined) {
-      this.allowItemOperations.allowAdd = true;
-    }
-    if (!this.allowItemOperations.allowAdd) {
-      this.updateIsNewVisibility();
-    }
-    if (!this.creator.isCanModifyProperty(question, "choices")) {
-      this.canTouchItems = false;
-    }
+    this.updatePermissions();
     this.setupShowPanel();
+    // The permissions may change while the item is rendered: the creator
+    // tells when to recompute them.
+    this.creator.onPermissionsChanged.add(this.onPermissionsChangedHandler);
   }
 
   private dragOrClickHelper: DragOrClickHelper;
-  private allowItemOperations: ICollectionItemAllowOperations;
-  private canTouchItems: boolean = true;
+  // Properties, not fields: the rendered row follows them.
+  @property() private allowItemOperations: ICollectionItemAllowOperations;
+  @property({ defaultValue: true }) protected canTouchItems: boolean;
+  private onPermissionsChangedHandler = (): void => this.updatePermissions();
+  private updatePermissions(): void {
+    const operations: ICollectionItemAllowOperations = { allowDelete: undefined, allowEdit: undefined, allowAdd: undefined, allowDrag: undefined };
+    this.creator.onCollectionItemAllowingCallback(this.question.ownerObj || this.question,
+      this.collectionProperty,
+      this.question.visibleChoices,
+      this.item,
+      operations
+    );
+    if (operations.allowDelete === undefined) {
+      operations.allowDelete = true;
+    }
+    if (operations.allowAdd === undefined) {
+      operations.allowAdd = true;
+    }
+    if (operations.allowDrag === undefined) {
+      operations.allowDrag = true;
+    }
+    this.allowItemOperations = operations;
+    this.updateIsNewVisibility();
+    this.canTouchItems = this.creator.isCanModifyProperty(this.question, "choices");
+  }
   private focusCameFromDown: boolean = false;
   private collectionProperty: JsonObjectProperty;
 
@@ -134,6 +150,7 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
     return this.creator.expandCollapseManager;
   }
   public dispose(): void {
+    this.creator.onPermissionsChanged.remove(this.onPermissionsChangedHandler);
     super.dispose();
     this.dragDropHelper.onGhostPositionChanged.remove(
       this.handleDragDropGhostPositionChanged
@@ -163,7 +180,7 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
     }
   };
   get isDraggable() {
-    return this.isDraggableItem(this.item);
+    return this.allowItemOperations.allowDrag !== false && this.isDraggableItem(this.item);
   }
   public isDraggableItem(item: ItemValue) {
     if (this.creator.readOnly || !this.canTouchItems) return false;
@@ -176,7 +193,10 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
     return undefined;
   }
 
+  // add/remove re-check the permissions: they may have changed after the
+  // buttons were rendered.
   public add(model: ItemValueWrapperViewModel) {
+    if (!model.allowAdd) return;
     const propName = this.getSpecificProp(model);
     if (propName) {
       model.question[propName] = true;
@@ -193,6 +213,7 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
   }
 
   public remove(model: ItemValueWrapperViewModel) {
+    if (!model.allowRemove) return;
     const propName = this.getSpecificProp(model);
     if (propName) {
       model.question[propName] = false;
@@ -207,10 +228,9 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
     this.updateIsNew(model.question, model.item);
   }
 
-  public onFocusOut(event: any): void {
+  public onFocusOut = (event: any) => {
     this.question["_lastActiveItemValueIndex"] = this.question.choices.indexOf(this.item);
-  }
-
+  };
   private findNextElementIndexToRemove(index) {
     let indexToFocus = 0;
     if (this.question.choices.length > 0) {
@@ -244,6 +264,77 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
       this.item.setIsVisible(!(this.allowItemOperations?.allowAdd === false));
     }
   }
+  protected onFocusAction(event: FocusEvent): void {
+    const adorner = this.question.getPropertyValue(SurveyElementAdornerBase.AdornerValueName);
+    if (adorner) {
+      adorner.select(adorner, event);
+    }
+  }
+  private addActionValue?: Action;
+  public get addAction(): Action {
+    if (!this.addActionValue) {
+      this.addActionValue = new Action({
+        id: "add",
+        iconName: "icon-add_16x16",
+        iconSize: "auto",
+        innerCss: "svc-item-value-controls__button svc-item-value-controls__add",
+        showTitle: false,
+        appearance: { size: "x-small", style: "brand", mode: "tertiary" },
+        title: new ComputedUpdater(() => this.tooltip) as unknown as string,
+        onFocus: (_, event: FocusEvent) => {
+          this.onFocusAction(event);
+        },
+        action: () => {
+          this.add(this);
+        }
+      });
+    }
+    return this.addActionValue;
+  }
+  private removeActionValue?: Action;
+  public get removeAction(): Action {
+    if (!this.removeActionValue) {
+      this.removeActionValue = new Action({
+        id: "remove",
+        showTitle: false,
+        iconName: "icon-remove_16x16",
+        innerCss: "svc-item-value-controls__button svc-item-value-controls__remove",
+        appearance: { size: "x-small", style: "alert", mode: "tertiary" },
+        iconSize: "auto",
+        title: new ComputedUpdater(() => this.tooltip) as unknown as string,
+        onFocus: (_, event: FocusEvent) => {
+          this.onFocusAction(event);
+          event.currentTarget.removeEventListener("focusout", this.onFocusOut);
+          event.currentTarget.addEventListener("focusout", this.onFocusOut);
+        },
+        action: () => {
+          this.remove(this);
+        }
+      });
+    }
+    return this.removeActionValue;
+  }
+  private expandPanelActionValue?: Action;
+  public get expandPanelAction(): Action {
+    if (!this.expandPanelActionValue) {
+      this.expandPanelActionValue = new Action({
+        id: "expandPanel",
+        showTitle: false,
+        iconName: new ComputedUpdater(() => this.showPanel ? "icon-collapsepanel-16x16" : "icon-expandpanel-16x16") as unknown as string,
+        innerCss: "svc-item-value-controls__button svc-item-value-controls__add svc-choice-elements-button",
+        appearance: { style: "brand", size: "x-small", mode: "tertiary" },
+        iconSize: "auto",
+        title: new ComputedUpdater(() => this.expandPanelTooltip) as unknown as string,
+        onFocus: (_, event: FocusEvent) => {
+          this.onFocusAction(event);
+        },
+        action: () => {
+          this.togglePanel();
+        }
+      });
+    }
+    return this.expandPanelActionValue;
+  }
 
   get allowRemove() {
     const minChoices = this.creator.minChoices;
@@ -258,12 +349,15 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
   get dragTooltip() {
     return getLocString("pe.dragItem");
   }
+  get expandPanelTooltip() {
+    return getLocString(this.showPanel ? "pe.collapseNestedChoices" : "pe.expandNestedChoices");
+  }
   get allowAdd() {
     const isNew = !this.question.isItemInList(this.item);
     const isAutoGenerated = this.isAutoGeneratedItem(this.item);
     return !this.creator.readOnly && this.canTouchItems && (this.allowItemOperations.allowAdd) && isNew && !isAutoGenerated;
   }
-  public select(model: ItemValueWrapperViewModel, event: Event|undefined) {
+  public select(model: ItemValueWrapperViewModel, event: Event | undefined) {
     if (model.question.inMatrixMode) return;
     model.creator.selectElement(model.question, "choices", false);
     event && event.stopPropagation();
@@ -296,6 +390,47 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
     }
     return !!parent && index < level;
   }
+  @property() private renderedShowPanelValue: boolean;
+  private panelAnimationValue?: AnimationBoolean;
+  private get panelAnimation(): AnimationBoolean | undefined {
+    if (!this.panelAnimationValue && this.question.supportElementsInChoice()) {
+      const baseOptions = {
+        onBeforeRunAnimation: prepareElementForVerticalAnimation,
+        onAfterRunAnimation: cleanHtmlElementAfterAnimation
+      };
+      const cssClasses = this.question.getCssClassesForCommentPanelAnimation("panel");
+      this.panelAnimationValue = new AnimationBoolean({
+        getEnterOptions() {
+          return { cssClass: cssClasses.onEnter, ...baseOptions };
+        },
+        getLeaveOptions() {
+          return { cssClass: cssClasses.onLeave, ...baseOptions };
+        },
+        getAnimatedElement: () => {
+          return this.question.getWrapperElement()?.querySelector(`#${this.item.panel.id}`).parentElement.parentElement as HTMLElement;
+        },
+        isAnimationEnabled: () => {
+          return isAnimationEnabled() && this.creator.animationAllowed;
+        },
+        getRerenderEvent: () => {
+          return this.onElementRerendered;
+        },
+      }, (val) => this.renderedShowPanelValue = val, () => this.renderedShowPanelValue);
+    }
+    return this.panelAnimationValue;
+  }
+  public set renderedShowPanel(val: boolean) {
+    if (this.panelAnimation) {
+      const panel = (this.item as ChoiceItem).panel;
+      panel.forceRenderRows(panel.visibleRows);
+      this.panelAnimation.sync(val);
+    } else {
+      this.renderedShowPanelValue = val;
+    }
+  }
+  public get renderedShowPanel(): boolean {
+    return this.renderedShowPanelValue;
+  }
   public get showPanel(): boolean {
     return this.getPropertyValue("showPanel", false);
   }
@@ -306,6 +441,7 @@ export class ItemValueWrapperViewModel extends Base implements IExpandCollapseCh
     }
     this.expandCollapseManager.setChoicesState(this.item, val, this);
     this.expandCollapse(val);
+    this.renderedShowPanel = val;
   }
   public expandCollapse(val: boolean): void {
     this.setPropertyValue("showPanel", val);

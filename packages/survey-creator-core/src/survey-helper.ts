@@ -11,6 +11,7 @@ import {
   PanelModel,
   PanelModelBase,
   settings,
+  surveyLocalization,
   IElement
 } from "survey-core";
 import { editorLocalization } from "./editorLocalization";
@@ -24,6 +25,12 @@ export function getItemValueSeparator(): string {
 
 export function getDefaultLocaleName(): string {
   return settings.localization.defaultLocaleName || "default";
+}
+
+// The default language is stored as an empty locale, but it can also be referred to by its
+// explicit name (surveyLocalization.defaultLocale, e.g. "en") - both mean the same language.
+export function isDefaultLocale(locale: string): boolean {
+  return !locale || locale === surveyLocalization.defaultLocale;
 }
 
 export enum ObjType {
@@ -122,10 +129,18 @@ export class SurveyHelper {
     return "unknown";
   }
 
+  public static isColumnObj(obj: any): boolean {
+    if (SurveyHelper.getObjectType(obj) === ObjType.Column) return true;
+    //A question that edits a column, see MatrixCellWrapperEditSurvey
+    const ownerObj = !!obj ? obj["ownerObj"] : undefined;
+    return !!ownerObj && SurveyHelper.getObjectType(ownerObj) === ObjType.Column;
+  }
   public static getObjectName(obj: any, showObjectTitle = false): string {
     var objType = SurveyHelper.getObjectType(obj);
     if (objType === ObjType.Survey)
       return editorLocalization.getString("ed.surveyTypeName");
+    //A column is displayed by its title in the designer, while its name is a technical identifier
+    if (SurveyHelper.isColumnObj(obj) && obj["title"]) return obj["title"];
     if (showObjectTitle && obj["title"]) return obj["title"];
     if (showObjectTitle && obj["text"]) return obj["text"];
     if (obj["name"]) return obj["name"];

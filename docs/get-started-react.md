@@ -1,10 +1,10 @@
 ---
 title: React Form Builder | Generate dynamic HTML forms using JSON
-description: SurveyJS Form Builder for React is an open-source client-side component that fully integrates into your React application and generates form JSON definitions (schemas) behind the scenes. It offers a user-friendly drag-and-drop interface, GUI for form branching, and an integrated theme editor for customizing form design.
+description: SurveyJS Form Builder for React is a source-available client-side component that integrates seamlessly into your React application and generates form definitions as JSON schemas. It provides a user-friendly drag-and-drop interface and uses theme adapters for Bootstrap, MUI, and shadcn/ui to match the styling of your application.
 ---
 # React Form Builder
 
-[SurveyJS Form Builder](https://surveyjs.io/create-free-survey) is an open-source UI component in React that seamlessly integrates with any backend system and allows you to create and style multiple dynamic HTML forms right in your React application. This component generates form definitions (schemas) in real-time and offers a no-code drag-and-drop interface that makes form creation accessible to anyone. The form builder features a dedicated GUI for conditional rules and form branching and an integrated CSS theme editor for custom form styling and branding. This step-by-step tutorial will help you get started with the Form Builder component in a React application. To add the component to your application, follow the steps below:
+[SurveyJS Form Builder](https://surveyjs.io/create-free-survey) is a source-available UI component in React that seamlessly integrates with any backend system and allows you to create and style multiple dynamic HTML forms right in your React application. This component generates form definitions (schemas) in real-time and offers a no-code drag-and-drop interface that makes form creation accessible to anyone. The form builder features a dedicated GUI for conditional rules and form branching and an integrated CSS theme editor for custom form styling and branding. This step-by-step tutorial will help you get started with the Form Builder component in a React application. To add the component to your application, follow the steps below:
 
 - [Install the `survey-creator-react` npm Package](#install-the-survey-creator-react-npm-package)
 - [Configure Styles](#configure-styles)
@@ -17,8 +17,8 @@ description: SurveyJS Form Builder for React is an open-source client-side compo
 
 If you are looking for a quick-start application that includes all SurveyJS components, refer to the following GitHub repositories:
 
-- <a href="https://github.com/surveyjs/surveyjs-nextjs" target="_blank">SurveyJS + Next.js Quickstart Template</a>
-- <a href="https://github.com/surveyjs/surveyjs-remix" target="_blank">SurveyJS + Remix Quickstart Template</a>
+- <a href="https://github.com/surveyjs/surveyjs-nextjs" target="_blank">SurveyJS + Next.js</a>
+- <a href="https://github.com/surveyjs/surveyjs-remix" target="_blank">SurveyJS + Remix</a>
 
 > In this guide, the terms "Form Builder" and "Survey Creator" are used interchangeably and both refer to the SurveyJS form building component for React.
 
@@ -29,12 +29,14 @@ If you are looking for a quick-start application that includes all SurveyJS comp
 Survey Creator for React consists of two npm packages: [`survey-creator-core`](https://www.npmjs.com/package/survey-creator-core) (platform-independent code) and [`survey-creator-react`](https://www.npmjs.com/package/survey-creator-react) (rendering code). Run the following command to install `survey-creator-react`. The `survey-creator-core` package will be installed automatically as a dependency.
 
 ```cmd
-npm install survey-creator-react --save
+npm install survey-creator-react
 ```
 
 ## Configure Styles
 
-Create a React component that will render Survey Creator and import Survey Creator and SurveyJS Form Library style sheets as shown below:
+### Add Themes
+
+Create a React component that will render Survey Creator and import Survey Creator and SurveyJS Form Library stylesheets as shown below:
 
 ```js
 // components/SurveyCreator.tsx
@@ -42,9 +44,32 @@ import "survey-core/survey-core.css";
 import "survey-creator-core/survey-creator-core.css";
 ```
 
-Survey Creator allows users to customize its interface at runtime using UI themes. Four themes are available out-of-the-box: Light, Dark, Contrast, and Survey Creator 2020. The configuration above applies the Light theme. If you want to apply a different predefined theme or create a custom theme, refer to the following help topic for detailed instructions:
+This configuration applies the Default Light theme. Survey Creator also supports multiple predefined UI themes and the ability to create custom themes. For more information, refer to the following help topic:
 
-[Themes & Styles](https://surveyjs.io/survey-creator/documentation/survey-creator-interface-themes (linkStyle))
+[Themes](/documentation/themes-and-custom-styles (linkStyle))
+
+In addition, Survey Creator allows users to switch between UI themes and customize them at runtime. To enable runtime UI customization, refer to the following help topic:
+
+[Runtime UI Theming](https://surveyjs.io/survey-creator/documentation/runtime-theme-customization (linkStyle))
+
+### Add Fonts
+
+Starting with SurveyJS v3.0.4, fonts are no longer included in SurveyJS packages. Load Open Sans separately to preserve the default appearance, unless your application already does so. If you use a custom font, load it instead. Otherwise, the browser uses a fallback font, which may affect spacing and layout.
+
+To add Open Sans using [Fontsource](https://fontsource.org/docs/getting-started/install), run the following command:
+
+```sh
+npm install @fontsource/open-sans
+```
+
+The following example imports font weights 400, 600, and 700. Place the font imports in your application's entry file or root layout to load them once for all SurveyJS components.
+
+```js
+// app/layout.tsx or pages/_app.tsx
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/600.css';
+import '@fontsource/open-sans/700.css';
+```
 
 ## Configure Survey Creator
 
@@ -92,6 +117,13 @@ export default function SurveyCreatorWidget(props: { json?: Object, options?: IC
   <summary>View Full Code</summary>
 
 ```js
+// app/layout.tsx or pages/_app.tsx
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/600.css';
+import '@fontsource/open-sans/700.css';
+```
+
+```js
 // components/SurveyCreator.tsx
 import { useState } from "react";
 import { ICreatorOptions } from "survey-creator-core";
@@ -122,7 +154,7 @@ export default function SurveyCreatorWidget(props: { json?: Object, options?: IC
 
 To render Survey Creator, import the `SurveyCreatorComponent`, add it to the template, and pass the instance you created in the previous step to the component's `creator` attribute, as shown below.
 
-SurveyJS components do not support server-side rendering (SSR). If you are using [Next.js](https://nextjs.org) or another framework that has adopted React Server Components, you need to explicitly mark the React component that renders a SurveyJS component as client code using the ['use client'](https://react.dev/reference/react/use-client) directive.
+> SurveyJS components are client-side components. Explicitly mark the React component that renders a SurveyJS component as client code using the ['use client'](https://react.dev/reference/react/use-client) directive.
 
 ```js
 // components/SurveyCreator.tsx
@@ -167,6 +199,13 @@ export default function SurveyCreator() {
 
 <details>
   <summary>View Full Code</summary>
+
+```js
+// app/layout.tsx or pages/_app.tsx
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/600.css';
+import '@fontsource/open-sans/700.css';
+```
 
 ```js
 // components/SurveyCreator.tsx
@@ -333,6 +372,13 @@ export default function SurveyCreatorWidget(props: { json?: Object, options?: IC
   <summary>View Full Code</summary>
 
 ```js
+// app/layout.tsx or pages/_app.tsx
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/600.css';
+import '@fontsource/open-sans/700.css';
+```
+
+```js
 // components/SurveyCreator.tsx
 'use client'
 
@@ -472,6 +518,13 @@ To view the application, run `npm run dev` in a command line and open [http://lo
   <summary>View Full Code</summary>
 
 ```js
+// app/layout.tsx or pages/_app.tsx
+import '@fontsource/open-sans/400.css';
+import '@fontsource/open-sans/600.css';
+import '@fontsource/open-sans/700.css';
+```
+
+```js
 // components/SurveyCreator.tsx
 // ...
 'use client'
@@ -599,7 +652,7 @@ export default function SurveyCreator() {
 The JSON Editor tab enables users to edit survey JSON schemas as text. To make the editing process more convenient, you can integrate the <a href="https://ace.c9.io/" target="_blank">Ace</a> code editor. Install the <a href="https://www.npmjs.com/package/ace-builds" target="_blank">`ace-builds`</a> package to add Ace to your project:
 
 ```sh
-npm install ace-builds --save
+npm install ace-builds
 ```
 
 Import Ace and required extensions in a React component that renders Survey Creator. For instance, the following code imports the extensions that enable the Find/Replace dialog in Ace and add support for the dark theme:

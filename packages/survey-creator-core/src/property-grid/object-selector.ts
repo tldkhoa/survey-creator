@@ -1,7 +1,6 @@
 import { SurveyCreatorModel } from "../creator-base";
-import { Base, SurveyModel, property, ListModel, IAction, Action } from "survey-core";
+import { Base, SurveyModel, property, ListModel, IAction, Action, menuListCss } from "survey-core";
 import { SurveyHelper } from "../survey-helper";
-import { listComponentCss } from "../components/list-theme";
 
 export class ObjectSelectorItem extends Action {
   private textInLow: string;
@@ -36,7 +35,7 @@ export class ObjectSelector {
       obj: Base,
       area: string,
       reason: string,
-      displayName: string
+      displayName?: string
     ) => string = undefined
   ) {
     this.surveyValue = survey;
@@ -125,10 +124,13 @@ export class ObjectSelector {
     return item;
   }
   private getText(obj: Base): string {
-    var text = !!this.getObjectDisplayName
-      ? this.getObjectDisplayName(obj, "property-grid-header:element-list", "property-grid", undefined)
-      : SurveyHelper.getObjectName(obj, false);
-    return text;
+    if (!!this.getObjectDisplayName) {
+      return this.getObjectDisplayName(obj, "property-grid-header:element-list", "property-grid");
+    }
+    if (!!this.creator) {
+      return this.creator.getObjectDisplayName(obj, "property-grid-header:element-list", "property-grid");
+    }
+    return SurveyHelper.getObjectName(obj, false);
   }
 }
 export class ObjectSelectorModel extends Base {
@@ -137,7 +139,7 @@ export class ObjectSelectorModel extends Base {
 
   @property() isVisible: boolean;
 
-  constructor(private creator: SurveyCreatorModel, private getObjectDisplayName: (obj: Base, area: string, reason: string, displayName: string) => string = undefined) {
+  constructor(private creator: SurveyCreatorModel, private getObjectDisplayName: (obj: Base, area: string, reason: string, displayName?: string) => string = undefined) {
     super();
   }
   public get list(): ListModel {
@@ -155,7 +157,7 @@ export class ObjectSelectorModel extends Base {
         items: this.selector.items,
         onSelectionChanged: (item: IAction) => { onClose(item.data); },
         allowSelection: true,
-        cssClasses: listComponentCss,
+        cssClasses: { ...menuListCss },
         selectedItem: selectedItem,
         listRole: "menu",
         listItemRole: "menuitemradio",

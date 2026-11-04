@@ -11,7 +11,7 @@ In SurveyJS, an expression is a mathematical formula or logical statement used t
 
 SurveyJS Form Builder provides a graphical user interface for constructing logical expressions&mdash;a pop-up dialog with a list of questions and custom variables to select from and available operators. This dialog appears when you click a **Magic wand** button next to an expression setting in the Property Grid. For example, you can find such settings within the **Conditions** category of a page or question.
 
-<img src="images/eud-expression-settings.png" alt='Survey Creator: Expression builder UI' width="1340" height="760">
+<img src="images/eud-expression-settings.png" alt='Survey Creator: Expression builder UI' width="1544" height="732">
 
 Although the visual expression builder covers most use cases, it operates within certain limitations that do not allow you to construct any imaginable expression. To unlock the full capabilities of expressions, you need to get acquainted with the syntax rules. This guide will introduce you to expression structure, supported operators, and built-in functions that you can use for calculations within your form.
 
@@ -27,7 +27,7 @@ To use a question value in an expression, specify the **Question name** property
 2. Open the **Conditions** category and find the **Make the question visible if** setting in it.
 3. Specify this setting with the following expression: `{nps-score} >= 9`.
 
-<img src="images/eud-visibleif-expression.png" alt='How to specify a conditional visibility expression' width="1338" height="756">
+<img src="images/eud-visibleif-expression.png" alt='How to specify a conditional visibility expression' width="1544" height="732">
 
 > For questions with a specified **Data** > **Join identifier** setting, use its value instead of the **Question name** value.
 
@@ -157,6 +157,16 @@ Complex question types (Multiple Textboxes, Dynamic Panel, matrices) and multi-s
         <td><code>{parentPanel.q1}</code></td>
       </tr>
       <tr>
+        <td><code>{panelIndex}</code></td>
+        <td>Accesses the current entry's index among all entries. The index starts at 1 in the <b>Entry title pattern</b> and <b>Tab title pattern</b> settings and at 0 in expressions.</td>
+        <td><code>Entry #{panelIndex}</code><br><code>{panelIndex} = 0</code> (first entry)</td>
+      </tr>
+      <tr>
+        <td><code>{visiblePanelIndex}</code></td>
+        <td>Accesses the current entry's index among visible entries. The index starts at 1 in the <b>Entry title pattern</b> and <b>Tab title pattern</b> settings and at 0 in expressions.</td>
+        <td><code>Entry #{visiblePanelIndex}</code><br><code>{visiblePanelIndex} = 0</code> (first visible entry)</td>
+      </tr>
+      <tr>
         <td><code>{dpanelid[panelindex].qid}</code></td>
         <td>Use a zero-based panel index to access a question in a specific panel.</td>
         <td><code>{dpanel1[0].q1}</code></td>
@@ -179,25 +189,25 @@ The advanced syntax may be useful in many cases, one of which is data validation
 3. Select the first question, locate the **Input type** drop-down menu under the **General** category, and select **Date**.
 4. Repeat step 3 for the second question.
 
-<img src="images/eud-inputype-date.png" alt='How to specify input type' width="1321" height="594">
+<img src="images/eud-inputype-date.png" alt='How to specify input type' width="1544" height="732">
 
 5. Select the first question and enter `start-date` as the **Question name** setting value.
 6. Select the second question and enter `end-date` as a value for the same setting.
 
-<img src="images/eud-questionname.png" alt='How to specify question name' width="1321" height="640">
+<img src="images/eud-questionname.png" alt='How to specify question name' width="1544" height="732">
 
 7. Select the `end-date` question, locate the **Validation rules** setting under the **Validation** category, and click **Add new rule**.
 
-<img src="images/eud-validationrules-addnewrule.png" alt='How to add a new data validation rule' width="1321" height="602">
+<img src="images/eud-validationrules-addnewrule.png" alt='How to add a new data validation rule' width="1544" height="692">
 
-8. Specify the following **Error message**: `End date should be greater than start date`.
-9. Enter the following validation expression in the **Valid when** editor: `{panel.start-date} < {panel.end-date}`.
+8. Enter the following validation expression in the **Valid when** editor: `{panel.start-date} < {panel.end-date}`.
+9. Specify the following **Notification message for invalid input**: `End date should be greater than start date`.
 
-<img src="images/eud-validationrules-expression.png" alt='A data validation rule of the expression type' width="1321" height="646">
+<img src="images/eud-validationrules-expression.png" alt='A data validation rule of the expression type' width="1544" height="702">
 
 To check that the validation rule works as expected, open the Preview tab, add a new entry to the Dynamic Panel, and select invalid start and end dates.
 
-<img src="images/eud-datevalidation-preview.png" alt='Date validation preview' width="1321" height="671">
+<img src="images/eud-datevalidation-preview.png" alt='Date validation preview' width="1544" height="696">
 
 ### Custom Variables
 
@@ -213,16 +223,16 @@ Calculation functions produce results that can be used as operands in expression
 2. Set their **Input type** to **Date** and **Question name** to `start-date` and `end-date` (perform steps 3 to 6 from the [instructions for the Dynamic Panel](#dynamic-panel)).
 3. Select the `end-date` question, locate the **Validation rules** setting under the **Validation** category, and click **Add new rule**.
 
-<img src="images/eud-validationrules-addnewrule.png" alt='How to add a new data validation rule' width="1321" height="602">
+<img src="images/eud-validationrules-addnewrule.png" alt='How to add a new data validation rule' width="1544" height="692">
 
-4. Specify the following **Error message**: `Difference between start and end dates must not be greater than 14 days`.
-5. Enter the following validation expression in the **Valid when** field: `dateDiff({start-date}, {end-date}, "days") <= 14`.
+4. Enter the following validation expression in the **Valid when** field: `dateDiff({start-date}, {end-date}, "days") <= 14`.
+5. Specify the following **Notification message for invalid input**: `Difference between start and end dates must not be greater than 14 days`.
 
-<img src="images/eud-validation-datediff.png" alt='A validation rule that checks the difference between two dates' width="1217" height="620">
+<img src="images/eud-validation-datediff.png" alt='A validation rule that checks the difference between two dates' width="1544" height="690">
 
 To verify the validation, open the Preview tab and select two dates that are more than 14 days apart.
 
-<img src="images/eud-validation-datediff-preview.png" alt='Date difference validation preview' width="1217" height="407">
+<img src="images/eud-validation-datediff-preview.png" alt='Date difference validation preview' width="1544" height="518">
 
 Other calculation functions are used in expressions in a similar way. For more details, refer to the [Calculation Functions](#calculation-functions) section of this document.
 
@@ -277,12 +287,19 @@ Arithmetic operators perform simple mathematical calculations on numeric values.
 
 ## Calculation Functions
 
-Calculation functions allow you to perform computations within your survey. All functions are divided into three groups: logical, date, and aggregation functions.
+Calculation functions allow you to perform computations within your survey. All functions are divided into four groups: logical, string, date, and aggregation functions.
 
 ### Logical Functions
 
-Expressions support one logical function&mdash;`iif`. It returns one value or the other based on whether a specified condition is true or false.      
+Expressions support one logical function&mdash;`iif`. It returns one value or the other based on whether a specified condition is true or false.
+
 Example: `"iif({q1} > 20, 'High', 'Low')"`
+
+### String Functions
+
+Expressions support one string function&mdash;`substring`. It returns part of a string between a start index (included) and an optional end index (excluded). Indices start at 0. If the end index is omitted, the function returns all characters from the start index to the end of the string.
+
+Example: `"substring('abcdef', 1, 3)"` ('bc')
 
 ### Date Functions
 
@@ -293,10 +310,10 @@ For date calculations, you can use the following functions:
 | `age`| Age according to a given birthdate. | `"age('2000-01-01')"` |
 | `currentDate` | Current date and time. | `"currentDate()"` |
 | `today` | Current date or a date shifted from the current by a given number of days. | `"today(-1)"`&nbsp;(yesterday)<br>`"today(1)"` (tomorrow) |
-| `year`| Year of a given date. | `"year('2000-01-01')"` (2000) |
-| `month`| Month of a given date as a value from 1 (January) to 12 (December). | `"month('2000-01-01')"` (1) |
-| `day`| Day of the month for a given date as a value from 1 to 31. | `"day('2000-01-30')"` (30) |
-| `weekday`| Day of the week for a given date as a value from 0 (Sunday) to 6 (Saturday). | `"weekday('2000-01-01')"` (6) |
+| `year`| Year of a given date, or the current year if the date argument is omitted or empty. | `"year('2000-01-01')"` (2000)<br>`"year()"` (current year) |
+| `month`| Month of a given date as a value from 1 (January) to 12 (December), or the current month if the date argument is omitted or empty. | `"month('2000-01-01')"` (1)<br>`"month()"` (current month) |
+| `day`| Day of the month for a given date as a value from 1 to 31, or the current day of the month if the date argument is omitted or empty. | `"day('2000-01-30')"` (30)<br>`"day()"` (current day of the month) |
+| `weekday`| Day of the week for a given date as a value from 0 (Sunday) to 6 (Saturday), or the current day of the week if the date argument is omitted or empty. | `"weekday('2000-01-01')"` (6)<br>`"weekday()"` (current day of the week) |
 | `dateDiff`| Difference between two given dates in days (default), hours, minutes, seconds, months, or years. | `"dateDiff('2000-01-01', '2000-02-01', "days")"` (31)<br>`"dateDiff('2000-01-01', '2000-04-01', "months")"` (3)<br>`"dateDiff('2000-01-01', '2009-02-01', "years")"` (9)<br>`"dateDiff('2000-01-01T01:00:00', '2000-01-01T03:00:00', "hours")"` (2)<br>`"dateDiff('2000-01-01T01:00:00', '2000-01-01T01:45:00', "minutes")"` (45)<br>`"dateDiff('2000-01-01T01:00:00', '2000-01-01T01:00:30', "seconds")"` (30) |
 | `dateAdd`| A `Date` value with an added or subtracted number of days (default), hours, minutes, seconds, months, or years. | `"dateAdd('2000-01-01', 10, "days")"` (`new Date(2000-01-11)`)<br>`"dateAdd('2000-01-01', 4, "months")"` (`new Date(2000-05-01)`)<br>`"dateAdd('2000-01-01', -5, "years")"` (`new Date(1995-01-01)`) |
 
@@ -306,7 +323,7 @@ For date calculations, you can use the following functions:
 
 Aggregation functions are used to summarize, combine, or otherwise process a set of values into a single value.
 
-Most survey questions support basic aggregation functions, such as `sum`, `min`, `max`, and `avg`. For Multi-Select Matrix, Dynamic Matrix, and Dynamic Panel, you can use advanced functions that aggregate values in a specific matrix column or panel question. The advanced functions provide an optional third parameter that allows you to filter values included in the calculation.
+Most survey questions support basic aggregation functions, such as `sum`, `min`, `max`, `avg`, and `count`. For Multi-Select Matrix, Dynamic Matrix, and Dynamic Panel, you can use advanced functions that aggregate values in a specific matrix column or panel question. The advanced functions provide an optional third parameter that allows you to filter values included in the calculation.
 
 The following table describes all aggregation functions that you can use in expressions:
 
@@ -316,6 +333,7 @@ The following table describes all aggregation functions that you can use in expr
 | `min` | Minimum of passed numbers. | `"min(10, 20, 30, 40)"` (10) |
 | `max` | Maximum of passed numbers. | `"max(10, 20, 30, 40)"` (40) |
 | `avg` | Average of passed numbers. | `"avg(10, 20, 30, 40)"` (25) |
+| `count` | Number of passed values or array items, including items in nested arrays. | `"count(10, 20, 30, 40)"` (4)<br>`"count([10, 20], 30)"` (3)<br>`"count({questionName})"` (number of selected choices in a multi-select question) |
 | `sumInArray` | Sum of numbers in a specific matrix column or panel question. | See below |
 | `minInArray` | Minimum of numbers in a specific matrix column or panel question. | See below |
 | `maxInArray` | Maximum of numbers in a specific matrix column or panel question. | See below |

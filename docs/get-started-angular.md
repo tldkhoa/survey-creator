@@ -1,10 +1,10 @@
 ---
 title: Angular Form Builder | Generate reactive HTML forms using JSON
-description: SurveyJS Form Builder for Angular is an open-source client-side component that fully integrates into your Angular application and generates form JSON definitions (schemas) behind the scenes. It offers a user-friendly drag-and-drop interface, GUI for form branching, and an integrated theme editor for customizing form design.
+description: SurveyJS Form Builder for Angular is a source-available client-side component that integrates seamlessly into your Angular application and generates form definitions as JSON schemas. It provides a user-friendly drag-and-drop interface and uses theme adapters for Bootstrap, MUI, and shadcn/ui to match the styling of your application.
 ---
 # Angular Form Builder
 
-[SurveyJS Form Builder](https://surveyjs.io/create-free-survey) is an open-source UI component for Angular that seamlessly integrates with any backend system and allows you to create and style multiple dynamic HTML forms right in your Angular application. This component generates form definitions (schemas) in real-time and offers a no-code drag-and-drop interface that makes form creation accessible to anyone. The form builder features a dedicated GUI for conditional rules and form branching and an integrated CSS theme editor for custom form styling and branding. This step-by-step tutorial will help you get started with the Form Builder component in an Angular application. To add the component to your application, follow the steps below:
+[SurveyJS Form Builder](https://surveyjs.io/create-free-survey) is a source-available UI component for Angular that seamlessly integrates with any backend system and allows you to create and style multiple dynamic HTML forms right in your Angular application. This component generates form definitions (schemas) in real-time and offers a no-code drag-and-drop interface that makes form creation accessible to anyone. The form builder features a dedicated GUI for conditional rules and form branching and an integrated CSS theme editor for custom form styling and branding. This step-by-step tutorial will help you get started with the Form Builder component in an Angular application. To add the component to your application, follow the steps below:
 
 - [Install the `survey-creator-angular` npm Package](#install-the-survey-creator-angular-npm-package)
 - [Configure Styles](#configure-styles)
@@ -26,13 +26,13 @@ If you are looking for a quick-start application that includes all SurveyJS comp
 Survey Creator for Angular consists of two npm packages: [`survey-creator-core`](https://www.npmjs.com/package/survey-creator-core) (platform-independent code) and [`survey-creator-angular`](https://www.npmjs.com/package/survey-creator-angular) (rendering code). Run the following command to install `survey-creator-angular`. The `survey-creator-core` package will be installed automatically as a dependency.
 
 ```cmd
-npm install survey-creator-angular --save
+npm install survey-creator-angular
 ```
 
 > SurveyJS for Angular requires Angular v12.0.0 or newer and depends on the `@angular/cdk` package. If your project does not include it yet, run the following command:
 >
 > ```cmd
-> npm install @angular/cdk@^12.0.0 --save
+> npm install @angular/cdk@^12.0.0
 > ```
 >
 > Earlier Angular versions are supported by the [`survey-creator-knockout`](https://www.npmjs.com/package/survey-creator-knockout) package. It depends on Knockout and is now obsolete. However, you can use it in your Angular v8&ndash;v11 projects. Refer to the following examples on GitHub for more information:
@@ -42,7 +42,9 @@ npm install survey-creator-angular --save
 
 ## Configure Styles
 
-Open the `angular.json` file and reference Survey Creator and SurveyJS Form Library style sheets:
+### Add Themes
+
+Open the `angular.json` file and reference Survey Creator and SurveyJS Form Library stylesheets:
 
 ```js
 {
@@ -59,8 +61,8 @@ Open the `angular.json` file and reference Survey Creator and SurveyJS Form Libr
             // ...
             "styles": [
               "src/styles.css",
-              "node_modules/survey-core/survey-core.min.css",
-              "node_modules/survey-creator-core/survey-creator-core.min.css"
+              "node_modules/survey-core/survey-core.css",
+              "node_modules/survey-creator-core/survey-creator-core.css"
             ],
             // ...
           }
@@ -71,12 +73,31 @@ Open the `angular.json` file and reference Survey Creator and SurveyJS Form Libr
 }
 ```
 
-When [using standalone components](https://github.com/surveyjs/code-examples/tree/main/get-started-creator/angular-standalone-components), import the style sheets directly in the component file:
+This configuration applies the Default Light theme. Survey Creator also supports multiple predefined UI themes and the ability to create custom themes. For more information, refer to the following help topic:
 
-```js
-// survey-creator.component.ts
-import "survey-core/survey-core.min.css";
-import "survey-creator-core/survey-creator-core.min.css";
+[Themes](/documentation/themes-and-custom-styles (linkStyle))
+
+In addition, Survey Creator allows users to switch between UI themes and customize them at runtime. To enable runtime UI customization, refer to the following help topic:
+
+[Runtime UI Theming](https://surveyjs.io/survey-creator/documentation/runtime-theme-customization (linkStyle))
+
+### Add Fonts
+
+Starting with SurveyJS v3.0.4, fonts are no longer included in SurveyJS packages. Load Open Sans separately to preserve the default appearance, unless your application already does so. If you use a custom font, load it instead. Otherwise, the browser uses a fallback font, which may affect spacing and layout.
+
+To add Open Sans using [Fontsource](https://fontsource.org/docs/getting-started/install), run the following command:
+
+```sh
+npm install @fontsource/open-sans
+```
+
+The configuration below includes the font style sheets for weights 400, 600, and 700. Add them once to your application's global styles.
+
+```css
+/* styles.css */
+@import '@fontsource/open-sans/400.css';
+@import '@fontsource/open-sans/600.css';
+@import '@fontsource/open-sans/700.css';
 ```
 
 ## Configure Survey Creator
@@ -685,7 +706,7 @@ export class AppModule { }
 The JSON Editor tab enables users to edit survey JSON schemas as text. To make the editing process more convenient, you can integrate the <a href="https://ace.c9.io/" target="_blank">Ace</a> code editor. Install the <a href="https://www.npmjs.com/package/ace-builds" target="_blank">`ace-builds`</a> package to add Ace to your project:
 
 ```sh
-npm install ace-builds --save
+npm install ace-builds
 ```
 
 Import Ace and required extensions in an Angular component that renders Survey Creator. For instance, the following example imports the extensions that enable the Find/Replace dialog in Ace and add support for the dark theme:

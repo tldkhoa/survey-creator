@@ -21,7 +21,9 @@ import {
   QuestionTextBase,
   IDialogOptions,
   PageModel,
-  GetMatrixRowActionsEvent
+  GetMatrixRowActionsEvent,
+  QuestionTextModel,
+  IAction
 } from "survey-core";
 import { editorLocalization, getLocString } from "../editorLocalization";
 import { EditableObject } from "../editable-object";
@@ -142,6 +144,9 @@ export interface IPropertyGridEditor {
   onCreated?: (obj: Base, question: Question, prop: JsonObjectProperty, options: ISurveyCreatorOptions,
     propGridDefinition?: ISurveyPropertyGridDefinition) => void;
   onSetup?: (obj: Base, question: Question, prop: JsonObjectProperty, options: ISurveyCreatorOptions) => void;
+  // Called before the property grid survey that holds the question is disposed. An editor
+  // releases here what onCreated subscribed to on the edited object, which outlives the grid.
+  onDisposing?: (obj: Base, question: Question, prop: JsonObjectProperty) => void;
   onAfterSetValue?: (obj: Base, question: Question, prop: JsonObjectProperty, options: ISurveyCreatorOptions) => void;
   validateValue?: (obj: Base, question: Question, prop: JsonObjectProperty, val: any, options: ISurveyCreatorOptions) => string;
   onAfterRenderQuestion?: (
@@ -252,6 +257,12 @@ export var PropertyGridEditorCollection = {
     var res = this.getEditor(prop);
     if (!!res && !!res.onSetup) {
       res.onSetup(obj, question, prop, options);
+    }
+  },
+  onDisposing(obj: Base, question: Question, prop: JsonObjectProperty): void {
+    var res = this.getEditor(prop);
+    if (!!res && !!res.onDisposing) {
+      res.onDisposing(obj, question, prop);
     }
   },
   onAfterSetValue(obj: Base, question: Question, prop: JsonObjectProperty, options: ISurveyCreatorOptions): any {
@@ -407,14 +418,14 @@ export class PropertyGridTitleActionsCreator {
     property: JsonObjectProperty,
     question: Question,
     enabled: boolean
-  ): any {
+  ): IAction {
     return {
       id: "property-grid-clear",
       title: getLocString("pe.clear"),
       showTitle: false,
       iconName: "icon-clear",
       iconSize: "auto",
-      innerCss: "spg-action-button--danger",
+      appearance: { style: "alert", mode: "tertiary-muted" },
       enabled: enabled,
       visible: <any>new ComputedUpdater<boolean>(() => {
         const propertyValue = (<any>question).obj[property.name];
@@ -459,10 +470,11 @@ export class PropertyGridTitleActionsCreator {
     if (!question.description) return null;
     const action = new Action({
       title: "",
-      tooltip: question.description,
+      tooltip: this.getHelpActionTooltip(question),
       id: "property-grid-help",
       iconName: this.getHelpActionIconName(question),
       iconSize: "auto",
+      appearance: { size: "xx-small", mode: "quaternary", style: "neutral" },
       css: "spg-help-action",
       showTitle: false,
       disableHide: true,
@@ -470,12 +482,16 @@ export class PropertyGridTitleActionsCreator {
         question.descriptionLocation =
           question.descriptionLocation != "hidden" ? "hidden" : "underTitle";
         action.iconName = this.getHelpActionIconName(question);
+        action.tooltip = this.getHelpActionTooltip(question);
       }
     });
     return action;
   }
   private getHelpActionIconName(question: Question): string {
     return question.descriptionLocation != "hidden" ? "icon-description-hide" : "icon-description";
+  }
+  private getHelpActionTooltip(question: Question): string {
+    return getLocString(question.descriptionLocation != "hidden" ? "pe.hideDescription" : "pe.showDescription");
   }
 }
 
@@ -895,8 +911,28 @@ export class PropertyGridModel {
       this.setObj(value);
     }
   }
+  // A column property may be shown by a value of its matrix (column.allowSort follows the matrix's
+  // allowSort), which dependsOn cannot reach: a change of the matrix re-runs the grid's conditions.
+  private columnOwner: Base;
+  private onColumnOwnerPropertyChanged = (sender: Base, options: any): void => {
+    if (!Serializer.hasOriginalProperty(sender, options.name)) return;
+    if (!!this.surveyValue && !this.surveyValue.isDisposed) {
+      this.surveyValue.runExpressions();
+    }
+  };
+  private connectColumnOwner(): void {
+    if (!!this.columnOwner) {
+      this.columnOwner.onPropertyChanged.remove(this.onColumnOwnerPropertyChanged);
+      this.columnOwner = undefined;
+    }
+    const owner = !!this.obj && this.obj.isDescendantOf("matrixdropdowncolumn") ? (<any>this.obj).colOwner : undefined;
+    if (!owner || !owner.onPropertyChanged) return;
+    this.columnOwner = owner;
+    owner.onPropertyChanged.add(this.onColumnOwnerPropertyChanged);
+  }
   private setObj(value: Base) {
     this.objValue = value;
+    this.connectColumnOwner();
     if (this.onSetNewObjectCallback) {
       this.onSetNewObjectCallback();
     }
@@ -915,14 +951,18 @@ export class PropertyGridModel {
     this.createSurveyValue();
   }
   private clearSurveyValue() {
+    this.surveyValue.getAllQuestions().forEach((q: any) => {
+      if (!!q.property && !!q.obj) {
+        PropertyGridEditorCollection.onDisposing(q.obj, q, q.property);
+      }
+    });
     this.surveyValue.onValidateQuestion.clear();
     this.surveyValue.onValueChanging.clear();
     this.surveyValue.onValueChanged.clear();
     this.surveyValue.onMatrixCellValueChanging.clear();
     this.surveyValue.onMatrixCellValidate.clear();
     this.surveyValue.onMatrixCellValueChanged.clear();
-    this.surveyValue.editingObj = undefined;
-    this.surveyValue.data = {};
+    // dispose() unconnects editingObj itself, so values are not unbound first
     this.surveyValue.dispose();
   }
   private createSurveyValue(): void {
@@ -953,6 +993,10 @@ export class PropertyGridModel {
       this.onGetQuestionTitleActions(options, this.options);
       const q = options.question;
       this.options.onPropertyEditorUpdateTitleActionsCallback(this.obj, q.property, q, options.actions);
+      options.actions.forEach(action => {
+        if (!action.appearance)
+          action.appearance = { style: "neutral", mode: "tertiary", size: "small" };
+      });
     });
     this.survey.onGetPanelTitleActions.add((sender, options) => {
       options.actions.splice(0, options.actions.length);
@@ -1039,11 +1083,31 @@ export class PropertyGridModel {
       const item = options.question.obj.getType() == "imageitemvalue" ? options.question.obj : undefined;
       this.options.clearFiles(options.value, question, callback, { element: options.question.obj, item: item, elementType: options.question.obj.getType(), propertyName: options.name });
     });
-    this.survey.getAllQuestions().map(q => q.allowRootStyle = false);
-    this.survey.onQuestionCreated.add((_, opt) => {
-      opt.question.allowRootStyle = false;
-    });
+    const survey = this.survey;
+    const setupQuestion = (question: Question) => {
+      question.allowRootStyle = false;
+      question.registerFunctionOnPropertyValueChanged("isVisible", () => {
+        if (!survey.isLoadingFromJson) {
+          this.updateNextVisibleQuestionGroupingCss(question);
+        }
+      }, "spgGroupingCss");
+    };
+    survey.getAllQuestions().forEach(setupQuestion);
+    survey.onQuestionCreated.add((_, options) => setupQuestion(options.question));
     this.options.onPropertyGridSurveyCreatedCallback(this.obj, this.survey);
+  }
+  private updateNextVisibleQuestionGroupingCss(question: Question): void {
+    const parent = question && question.parent;
+    if (!parent) return;
+    const elements = parent.elements;
+    const index = elements.indexOf(question);
+    if (index < 0) return;
+    for (let i = index + 1; i < elements.length; i++) {
+      const el = elements[i];
+      if (!el.isVisible || !(el instanceof Question)) continue;
+      el.updateElementCss(true);
+      return;
+    }
   }
 
   private onCreateSurvey(survey: SurveyModel): void {
@@ -1556,13 +1620,13 @@ export abstract class PropertyGridEditor implements IPropertyGridEditor {
   }
   private hasPreviousElementForGrouping(question: Question): boolean {
     if (!question || !question.parent) return false;
-    const elements = question.parent.elements.filter(el => el.visible);
+    const elements = question.parent.elements.filter(el => el.isVisible);
     const index = elements.indexOf(question);
-    if (index < 1) return;
-    const prevElement = question.parent.elements[index - 1];
-    const prevPrevElement = question.parent.elements[index - 2];
+    if (index < 1) return false;
+    const prevElement = elements[index - 1];
     if (prevElement.getType() === question.getType()) return true;
     //in case of overriding property
+    const prevPrevElement = index > 1 ? elements[index - 2] : undefined;
     if (index > 1 && !prevElement.startWithNewLine && prevPrevElement["property"] === prevElement["property"] && prevPrevElement.getType() === question.getType()) return true;
     return false;
   }
@@ -1649,10 +1713,14 @@ export class PropertyGridEditorUndefinedBoolean extends PropertyGridEditor {
   }
 
   public getJSON(obj: Base, prop: JsonObjectProperty, options: ISurveyCreatorOptions): any {
+    const choiceText = (value: string, fallbackKey: string): string => {
+      const specific = editorLocalization.getStringByPath(["pv", prop.name, value]);
+      return specific !== value ? specific : editorLocalization.getString(fallbackKey);
+    };
     const choices: Array<any> = [
-      { value: "auto", text: editorLocalization.getString("pe.inherit") },
-      { value: "false", text: editorLocalization.getString("pe.disabled") },
-      { value: "true", text: editorLocalization.getString("pe.enabled") },
+      { value: "auto", text: choiceText("auto", "pe.inherit") },
+      { value: "false", text: choiceText("false", "pe.disabled") },
+      { value: "true", text: choiceText("true", "pe.enabled") },
     ];
 
     const _renderAsButtonGroup = creatorSettings.propertyGrid.useButtonGroup;
@@ -1685,13 +1753,6 @@ export abstract class PropertyGridEditorStringBase extends PropertyGridEditor {
     }
     return json;
   }
-  protected updateType(prop: JsonObjectProperty, obj: Base, json: any) {
-    if (!json.maxLength && obj.hasDefaultPropertyValue(prop.name)) {
-      json.type = `${json.type}withreset`;
-      json.renderAs = json.type;
-    }
-    return json;
-  }
   public onCreated(obj: Base, question: Question, prop: JsonObjectProperty, options: ISurveyCreatorOptions) {
     if (question instanceof QuestionTextBase) {
       question.onKeyDownPreprocess = (event: KeyboardEvent) => {
@@ -1712,17 +1773,40 @@ export abstract class PropertyGridEditorStringBase extends PropertyGridEditor {
     if (prop.name === "title") {
       question.allowSpaceAsAnswer = true;
     }
-    if (question.getType() == "textwithreset" || question.getType() == "commentwithreset") {
-      question.resetValueAdorner.resetValueCallback = () => {
-        obj.resetPropertyValue(prop.name);
-      };
-      question.resetValueAdorner.caption = editorLocalization.getString("pe.resetToDefaultCaption");
-      const isDefaultValue = () => !prop.isDefaultValueByObj(obj, prop.getValue(obj));
-      question.resetValueAdorner.allowResetValue = isDefaultValue();
-      obj.registerFunctionOnPropertyValueChanged(prop.name, () => {
-        question.resetValueAdorner.allowResetValue = isDefaultValue();
-      });
+    if (question.getType() == "text" || question.getType() == "comment") {
+      const textQuestion = question as QuestionTextBase;
+      if (!textQuestion.getMaxLength() && obj.hasDefaultPropertyValue(prop.name)) {
+        this.setupDefaultValuePlaceholder(obj, textQuestion, prop);
+        const isDefaultValue = () => prop.isDefaultValueByObj(obj, prop.getValue(obj));
+        const action = new Action({
+          id: "reset",
+          title: editorLocalization.getString("pe.resetToDefaultCaption"),
+          showTitle: false,
+          iconName: "icon-reset",
+          action: () => {
+            obj.resetPropertyValue(prop.name);
+          },
+          enabled: !isDefaultValue()
+        });
+        obj.registerFunctionOnPropertyValueChanged(prop.name, () => {
+          action.enabled = !isDefaultValue();
+        });
+        textQuestion.inputActionsContainer.addAction(action);
+      }
     }
+  }
+  //Show the default property value as the placeholder. It is based on the edited object locale and doesn't depend on the creator locale.
+  private setupDefaultValuePlaceholder(obj: Base, question: QuestionTextBase, prop: JsonObjectProperty): void {
+    Object.defineProperty(question, "renderedPlaceholder", {
+      configurable: true,
+      get: (): string => {
+        if (question.isReadOnly) return "";
+        if (!!question.placeholder) return question.placeholder;
+        const locStr = obj.getLocalizableString(prop.name);
+        const res = !!locStr ? locStr.getPlaceholder() : "";
+        return res || obj.getDefaultPropertyValue(prop.name) || "";
+      }
+    });
   }
 }
 export class PropertyGridEditorString extends PropertyGridEditorStringBase {
@@ -1737,7 +1821,7 @@ export class PropertyGridEditorString extends PropertyGridEditorStringBase {
     prop: JsonObjectProperty,
     options: ISurveyCreatorOptions
   ): any {
-    const json = this.updateType(prop, obj, this.updateMaxLength(prop, { type: "text" }));
+    const json = this.updateMaxLength(prop, { type: "text" });
     if (prop.isRequired) {
       json.textUpdateMode = "onBlur";
     }
@@ -1911,10 +1995,10 @@ export class PropertyGridEditorText extends PropertyGridEditorStringBase {
     prop: JsonObjectProperty,
     options: ISurveyCreatorOptions
   ): any {
-    return this.updateType(prop, obj, this.updateMaxLength(prop, {
+    return this.updateMaxLength(prop, {
       type: "comment",
       rows: 2
-    }));
+    });
   }
 }
 export class PropertyGridEditorHtml extends PropertyGridEditorStringBase {
@@ -1974,7 +2058,8 @@ export class PropertyGridEditorDropdown extends PropertyGridEditor {
     const _renderAsButtonGroup = this.renderAsButtonGroup(prop, choices);
     var json: any = {
       type: _renderAsButtonGroup ? "buttongroup" : "dropdown",
-      choices: choices,
+      // the empty item is not a choice: it turns on allowClear, the same as in setChoicesCore
+      choices: Array.isArray(choices) ? choices.filter(item => !this.isEmptyChoice(item)) : choices,
       showOptionsCaption: false
     };
     this.updateObjBasedOnEmptyValueItem(prop, choices, json);
@@ -2098,10 +2183,12 @@ export class PropertyGridEditorDropdown extends PropertyGridEditor {
     if (!choices) return null;
     for (var i = 0; i < choices.length; i++) {
       var item = choices[i];
-      var value = item.value !== undefined ? item.value : item;
-      if (Helpers.isValueEmpty(value)) return this.getJsonItem(prop, item);
+      if (this.isEmptyChoice(item)) return this.getJsonItem(prop, item);
     }
     return null;
+  }
+  private isEmptyChoice(item: any): boolean {
+    return Helpers.isValueEmpty(item?.value !== undefined ? item.value : item);
   }
 }
 
@@ -2159,10 +2246,10 @@ export class PropertyGridEditorQuestion extends PropertyGridEditor {
     if (!survey) return [];
     var questions = this.getQuestions(survey, obj);
     if (!questions) questions = [];
-    var showTitles = !!options && options.useElementTitles;
     var qItems = questions.map((q) => {
-      let text = showTitles ? (<any>q).locTitle.renderedHtml : q.name;
-      if (!!options) text = options.getObjectDisplayName(q, "property-grid:property-editor", "property-editor", text);
+      let text = !!options
+        ? options.getObjectDisplayName(q, "property-grid:property-editor", "property-editor")
+        : q.name;
       let value = this.getItemValue(<any>q);
       return { value: value, text: text };
     });
@@ -2206,6 +2293,34 @@ export class PropertyGridEditorQuestionCarryForward extends PropertyGridEditorQu
   }
   protected isQuestionFit(question: Question): boolean {
     return question.isValueArray || super.isQuestionFit(question);
+  }
+  protected getQuestions(survey: SurveyModel, obj: Base): Array<Question> {
+    const questions = super.getQuestions(survey, obj);
+    const currentName = obj["choicesFromQuestion"];
+    const copyingNames = this.getNamesCopyingChoicesFrom(survey, obj["name"]);
+    // Exclude questions that already copy choices from obj (directly or through a chain) to prevent circular references.
+    // Keep the currently selected question, so an existing circular reference is still displayed and can be cleared.
+    return questions.filter(q => q.name === currentName || !copyingNames.has(q.name));
+  }
+  // Builds the "copied by" map once and walks it from the obj name, so the cost is linear in the number of questions.
+  private getNamesCopyingChoicesFrom(survey: SurveyModel, name: string): Set<string> {
+    const copiedBy = new Map<string, Array<string>>();
+    survey.getAllQuestions().forEach(q => {
+      const sourceName = q["choicesFromQuestion"];
+      if (!sourceName) return;
+      if (!copiedBy.has(sourceName)) copiedBy.set(sourceName, []);
+      copiedBy.get(sourceName).push(q.name);
+    });
+    const res = new Set<string>();
+    const names = [name];
+    while(names.length > 0) {
+      (copiedBy.get(names.pop()) || []).forEach(n => {
+        if (res.has(n)) return;
+        res.add(n);
+        names.push(n);
+      });
+    }
+    return res;
   }
 }
 

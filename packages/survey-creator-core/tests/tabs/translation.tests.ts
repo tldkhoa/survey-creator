@@ -1,5 +1,9 @@
-import { Serializer, SurveyModel, surveyLocalization, Base, QuestionDropdownModel, PanelModel, QuestionMatrixDropdownModel, QuestionTextModel, QuestionCommentModel, ListModel, Action, IAction, ItemValue, QuestionMatrixDynamicModel, QuestionMatrixModel, settings as coreSettings } from "survey-core";
-import { Translation, TranslationItem } from "../../src/components/tabs/translation";
+import { Serializer, SurveyModel, surveyLocalization, Base, QuestionDropdownModel, PanelModel, QuestionMatrixDropdownModel, QuestionTextModel, QuestionCommentModel, ListModel, LocalizableString, Action, IAction, ItemValue, QuestionMatrixDynamicModel, QuestionMatrixModel, PanelModelBase, ComponentCollection, settings as coreSettings } from "survey-core";
+import { Translation, TranslationGroup, TranslationItem } from "../../src/components/tabs/translation";
+import {
+  countRootBuilds, createTreeOnceCreator, getModelSnapshot, getTranslationModel, getTranslationPlugin, getTreeOnceJSON, getTreeSnapshot
+} from "./translation-tree-once-helper";
+import { treeOnceBaseline } from "./translation-tree-once-baseline";
 import { TabTranslationPlugin } from "../../src/components/tabs/translation-plugin";
 import { EmptySurveyCreatorOptions, settings } from "../../src/creator-settings";
 import { CreatorTester } from "../creator-tester";
@@ -125,6 +129,59 @@ test("create locales question", () => {
   surveyLocalization.supportedLocales = [];
 });
 
+test("Recreated strings survey uses a distinct element id space so React remounts it", () => {
+  const survey = new SurveyModel({ elements: [
+    { type: "text", name: "q1", title: "Q1" },
+    { type: "radiogroup", name: "q3", choices: ["Item 1", "Item 2", "Item 3"] }
+  ] });
+  const translation = new Translation(survey);
+  const collectRenderKeys = (s: SurveyModel): string[] => {
+    const keys: string[] = [];
+    (s.getAllQuestions().filter(q => q.getType() === "matrixdropdown") as QuestionMatrixDropdownModel[]).forEach(m => {
+      (<any>m).renderedTable.renderedRows.forEach((rr: any) => {
+        keys.push("row" + rr.id);
+        rr.cells.forEach((c: any) => keys.push("cell" + c.id));
+      });
+    });
+    return keys;
+  };
+  translation.reset();
+  const survey1 = translation.stringsSurvey;
+  const keys1 = collectRenderKeys(survey1);
+  // The translation editor's Apply handler (and showAllStrings, import, ...) calls reset(), which
+  // fully recreates the strings survey.
+  translation.reset();
+  const survey2 = translation.stringsSurvey;
+  expect(survey2).not.toBe(survey1);
+  const keys2 = collectRenderKeys(survey2);
+  // With deterministic per-survey ids the two instances emit identical row/cell ids, so React
+  // (which keys matrix rows/cells by id) reuses the stale lazy-rendered rows of the disposed survey
+  // and the cell textareas never render. Distinct id spaces make the keys differ and force a remount.
+  expect(keys1.length).toBeGreaterThan(0);
+  expect(keys2.some(k => keys1.indexOf(k) !== -1)).toBe(false);
+});
+test("The strings survey has a fixed responsive width mode and does not compute it over its elements", () => {
+  const survey = new SurveyModel({ pages: [
+    { name: "page1", elements: [{ type: "panel", name: "panel1", elements: [{ type: "text", name: "q1", title: "Q1" }] }] },
+    { name: "page2", elements: [{ type: "radiogroup", name: "q2", choices: ["Item 1", "Item 2"] }] }
+  ] });
+  const translation = new Translation(survey);
+  const spy = vi.spyOn(PanelModelBase.prototype, "needResponsiveWidth");
+  let contexts: Array<any>;
+  try {
+    translation.reset();
+    contexts = spy.mock.contexts.slice();
+  } finally {
+    spy.mockRestore();
+  }
+  const stringsSurvey = translation.stringsSurvey;
+  // The header survey (a single matrix) still resolves "auto" - only the grid no longer walks its elements.
+  expect(contexts.filter(panel => panel.survey === stringsSurvey)).toHaveLength(0);
+  expect(stringsSurvey.widthMode).toBe("responsive");
+  // "auto" resolved to the same value: every strings-grid matrix needs a responsive width.
+  expect(stringsSurvey.calculatedWidthMode).toBe("responsive");
+  expect(stringsSurvey.getAllQuestions().length).toBeGreaterThan(0);
+});
 test("stringsSurvey - one question in survey", () => {
   const survey = new SurveyModel({
     pages: [
@@ -316,6 +373,26 @@ test("stringsSurvey and filterPage + one page", () => {
   translation.filteredPage = survey.pages[0];
   expect(translation.stringsSurvey.getAllQuestions()).toHaveLength(1);
 });
+test("filterPage by the first page shows the survey strings", () => {
+  const survey = new SurveyModel({
+    title: "Survey Title",
+    completedHtml: "Completed",
+    pages: [
+      { name: "page1", elements: [{ type: "text", name: "question1", title: "Question 1" }] },
+      { name: "page2", elements: [{ type: "text", name: "question2", title: "Question 2" }] }
+    ]
+  });
+  const translation = new Translation(survey);
+  translation.reset();
+  const getNames = (): Array<string> => translation.root.allLocItems.map(item => (!!item.context && !!item.context["name"] ? item.context["name"] : "survey") + "." + item.name);
+  expect(getNames()).toEqual(["survey.title", "survey.completedHtml", "question1.title", "question2.title"]);
+  translation.filteredPage = survey.pages[0];
+  expect(translation.root.obj).toBe(survey);
+  expect(getNames()).toEqual(["survey.title", "survey.completedHtml", "question1.title"]);
+  translation.filteredPage = survey.pages[1];
+  expect(translation.root.obj).toBe(survey.pages[1]);
+  expect(getNames()).toEqual(["question2.title"]);
+});
 test("Translation show All strings and property visibility, #1", () => {
   const creator = new CreatorTester();
   creator.JSON = {
@@ -497,12 +574,8 @@ test("Actions mode small", () => {
   const creator = new CreatorTester();
   const tabTranslation = new TabTranslationPlugin(creator);
   const actions = tabTranslation.createActions();
-  expect(actions.length).toBe(5);
-  expect(actions[0].mode).toBe("small");
-  expect(actions[1].mode).toBe("small");
-  expect(actions[2].mode).toBe("small");
-  expect(actions[3].mode).toBe("small");
-  expect(actions[4].mode).toBe("small");
+  expect(actions.length).toBe(6);
+  actions.forEach(action => expect(action.mode).toBe("small"));
 });
 
 test("Make invisible locales in language selector, that has been already choosen", () => {
@@ -2859,6 +2932,57 @@ test("Import after creating TranslationEditor should not throw error, Issue#7790
   expect(translation.stringsHeaderSurvey).toBeDefined();
 });
 
+const externalChangeJSON = {
+  pages: [
+    {
+      name: "page1",
+      elements: [
+        { type: "text", name: "q1", title: { default: "Question 1", de: "Frage 1" } },
+        { type: "text", name: "q2", title: { default: "Question 2", de: "Frage 2" } }
+      ]
+    }
+  ]
+};
+function createTranslationTabCreator(json: any = externalChangeJSON): CreatorTester {
+  const creator = new CreatorTester({ showTranslationTab: true });
+  // The survey takes ownership of the loaded JSON object, so pass a copy to keep tests independent.
+  creator.JSON = JSON.parse(JSON.stringify(json));
+  creator.activeTab = "translation";
+  return creator;
+}
+function getTranslationTabModel(creator: CreatorTester): Translation {
+  return (<TabTranslationPlugin>creator.getPlugin("translation")).model;
+}
+// The matrix showing the given translation item (one item per matrix, matched by owner object name).
+function findStringsMatrix(model: Translation, contextName: string, itemName: string): QuestionMatrixDropdownModel {
+  return <QuestionMatrixDropdownModel>model.stringsSurvey.getAllQuestions().filter((matrix: any) => {
+    const item = <TranslationItem>(matrix.rows[0] && matrix.rows[0]["translationData"]);
+    return !!item && item.name === itemName && !!item.context && item.context.name === contextName;
+  })[0];
+}
+function getStringsCellQuestion(matrix: QuestionMatrixDropdownModel, columnName: string): QuestionCommentModel {
+  const index = matrix.columns.map(column => column.name).indexOf(columnName);
+  return <QuestionCommentModel>matrix.visibleRows[0].cells[index].question;
+}
+
+test("default mode: an external localizable string change refreshes the grid cells", () => {
+  const creator = createTranslationTabCreator();
+  const model = getTranslationTabModel(creator);
+  const matrix = findStringsMatrix(model, "q1", "title");
+  creator.survey.getQuestionByName("q1").locTitle.setLocaleText("de", "Frage 1 neu");
+  expect(getStringsCellQuestion(matrix, "de").value).toBe("Frage 1 neu");
+});
+
+test("default mode: an external structural change rebuilds the strings grid", () => {
+  const creator = createTranslationTabCreator();
+  const model = getTranslationTabModel(creator);
+  expect(findStringsMatrix(model, "q3", "title")).toBeFalsy();
+  creator.survey.pages[0].addNewQuestion("text", "q3");
+  const updatedModel = getTranslationTabModel(creator);
+  expect(findStringsMatrix(updatedModel, "q3", "title")).toBeTruthy();
+  expect(findStringsMatrix(updatedModel, "q1", "title")).toBeTruthy();
+});
+
 test("Do not remove a just added locale on removing another locale, Bug#7904", () => {
   const oldMaximumSelectedLocales = settings.translation.maximumSelectedLocales;
   settings.translation.maximumSelectedLocales = 4;
@@ -2935,4 +3059,434 @@ test("Keep locales selection on removing a locale, Bug#7904", () => {
   expect(translation.getSelectedLocales()).toStrictEqual(["fr", "it", "es", "pt"]);
   expect([...translation.locales]).toStrictEqual(["", "fr", "it", "es", "pt"]);
   settings.translation.maximumSelectedLocales = oldMaximumSelectedLocales;
+});
+
+test("checking a locale shows texts applied to the survey while it was unchecked", () => {
+  const survey = new SurveyModel({
+    elements: [
+      {
+        type: "text",
+        name: "question1",
+        title: { default: "title-en", de: "title-de" }
+      }
+    ]
+  });
+  const translation = new Translation(survey);
+  translation.reset();
+  const matrix = <QuestionMatrixDropdownModel>translation.stringsSurvey.getAllQuestions()[0];
+  expect(matrix.columns).toHaveLength(2);
+
+  translation.setSelectedLocales([]);
+  expect(matrix.columns).toHaveLength(1);
+
+  // The survey gets a new "de" text while the locale is unchecked (this is how
+  // a collaborative peer's translation lands in the model).
+  survey.getQuestionByName("question1").locTitle.setLocaleText("de", "title-de-2");
+
+  // Re-checking the locale must show the fresh text, not an empty column.
+  translation.setSelectedLocales(["de"]);
+  expect(matrix.columns).toHaveLength(2);
+  const deCell = matrix.visibleRows[0].cells.filter((cell) => cell.column.name === "de")[0];
+  expect(deCell.question.value).toEqual("title-de-2");
+});
+
+test("Page filter dropdown renders page titles with markdown, as the preview tab page selector does", () => {
+  const creator = new CreatorTester();
+  creator.onSurveyInstanceSetupHandlers.add((sender, options) => {
+    if (options.area === "designer-tab") {
+      options.survey.onTextMarkdown.add((_, mdOptions) => {
+        if (mdOptions.text.indexOf("<i>") > -1) {
+          mdOptions.html = mdOptions.text + "#markup";
+        }
+      });
+    }
+  });
+  creator.JSON = {
+    pages: [
+      { name: "page1", title: "<i>Page 1</i>", elements: [{ type: "text", name: "q1" }] },
+      { name: "page2", title: "<i>Page 2</i>", elements: [{ type: "text", name: "q2" }] }
+    ]
+  };
+  const tabTranslationPlugin = new TabTranslationPlugin(creator);
+  tabTranslationPlugin.activate();
+  const filterPageAction = tabTranslationPlugin["filterPageAction"];
+  const filterPageList = <ListModel>(filterPageAction.data);
+  expect(filterPageList.actions.map(item => item.locTitle?.textOrHtml))
+    .toEqual(["All Pages", "<i>Page 1</i>#markup", "<i>Page 2</i>#markup"]);
+  expect(filterPageAction.locTitle?.textOrHtml).toEqual("All Pages");
+
+  tabTranslationPlugin.model.filteredPage = creator.survey.pages[1];
+  expect(filterPageAction.locTitle?.textOrHtml).toEqual("<i>Page 2</i>#markup");
+
+  tabTranslationPlugin.model.filteredPage = null;
+  expect(filterPageAction.locTitle?.textOrHtml).toEqual("All Pages");
+});
+
+test("Page filter dropdown shows page titles, it does not edit them: no inplace string editor", () => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    pages: [
+      { name: "page1", title: "Page 1", elements: [{ type: "text", name: "q1" }] },
+      { name: "page2", title: "Page 2", elements: [{ type: "text", name: "q2" }] }
+    ]
+  };
+  const tabTranslationPlugin = new TabTranslationPlugin(creator);
+  tabTranslationPlugin.activate();
+  const filterPageAction = tabTranslationPlugin["filterPageAction"];
+  const filterPageList = <ListModel>(filterPageAction.data);
+  // The pages and the survey belong to the designer survey, which renders its own strings with
+  // the inplace editor - the editor replaces the rendered markdown with the source text once
+  // focused.
+  const defaultRenderer = LocalizableString.defaultRenderer;
+  expect(filterPageList.actions.map(item => item.locTitle?.renderAs))
+    .toEqual([defaultRenderer, defaultRenderer, defaultRenderer]);
+  expect(filterPageAction.locTitle?.renderAs).toEqual(defaultRenderer);
+
+  tabTranslationPlugin.model.filteredPage = creator.survey.pages[1];
+  expect(filterPageAction.locTitle?.renderAs).toEqual(defaultRenderer);
+});
+
+describe("Translation tree is built once: default mode", () => {
+  // The state recorded on the commit before the change, when the tree was built twice per reset.
+  const EXPECTED = treeOnceBaseline.defaultMode;
+  const getUpdateSnapshot = (creator: CreatorTester): any => {
+    const action = creator.toolbar.getActionById("svc-translation-filter-page");
+    const selected = (<ListModel>action.data).selectedItem;
+    return {
+      model: getModelSnapshot(getTranslationModel(creator)),
+      action: { title: action.title, selected: !!selected ? selected.id : null }
+    };
+  };
+  const filters: Array<{ name: string, apply: (creator: CreatorTester) => void }> = [
+    { name: "undefined", apply: () => { } },
+    { name: "null", apply: (creator) => { getTranslationModel(creator).filteredPage = null; } },
+    { name: "first page", apply: (creator) => { getTranslationModel(creator).filteredPage = creator.survey.pages[0]; } },
+    { name: "later page", apply: (creator) => { getTranslationModel(creator).filteredPage = creator.survey.pages[1]; } }
+  ];
+
+  test("the tree and the strings survey: all pages, the first page, a later page", () => {
+    const creator = createTreeOnceCreator();
+    const model = getTranslationModel(creator);
+    expect(getModelSnapshot(model)).toEqual(EXPECTED.all);
+    model.filteredPage = creator.survey.pages[0];
+    expect(getModelSnapshot(model)).toEqual(EXPECTED.firstPage);
+    model.filteredPage = creator.survey.pages[1];
+    expect(getModelSnapshot(model)).toEqual(EXPECTED.laterPage);
+  });
+  test("the root is built once per activation and per update", () => {
+    const creator = createTreeOnceCreator({}, false);
+    const plugin = getTranslationPlugin(creator);
+    const counts: any = {};
+    counts.activation = countRootBuilds(creator, () => { creator.activeTab = "translation"; });
+    counts.firstUpdate = countRootBuilds(creator, () => { plugin.update(); });
+    counts.laterUpdate = countRootBuilds(creator, () => { plugin.update(); });
+    // A new JSON updates the active tab's plugin twice (SurveyCreatorModel.updatePlugin ignores
+    // the plugin name), so it is two update() calls.
+    counts.json = countRootBuilds(creator, () => { creator.JSON = getTreeOnceJSON(); });
+    const page = creator.survey.pages[1];
+    getTranslationModel(creator).filteredPage = page;
+    counts.jsonWithLaterPage = countRootBuilds(creator, () => { creator.JSON = getTreeOnceJSON(); }, [page]);
+    // Before the change: 2, 4, 2, 4 and 4 (plus 2 builds rooted on the old survey's page).
+    const once = { main: 1, used: 0, copy: 0, page: 0, other: 0 };
+    const twice = { main: 2, used: 0, copy: 0, page: 0, other: 0 };
+    expect(counts).toEqual({ activation: once, firstUpdate: once, laterUpdate: once, json: twice, jsonWithLaterPage: twice });
+  });
+  test("update() with a new survey: the same state whatever the page filter was", () => {
+    filters.forEach(filter => {
+      const creator = createTreeOnceCreator();
+      filter.apply(creator);
+      const oldPages = creator.survey.pages.slice();
+      creator.JSON = getTreeOnceJSON();
+      expect(creator.survey.pages[0]).not.toBe(oldPages[0]);
+      expect(getUpdateSnapshot(creator), filter.name).toEqual(EXPECTED.update);
+    });
+  });
+  test("a single update() clears the page filter: the same state whatever the filter was", () => {
+    filters.forEach(filter => {
+      const creator = createTreeOnceCreator();
+      filter.apply(creator);
+      getTranslationPlugin(creator).update();
+      expect(getUpdateSnapshot(creator), filter.name).toEqual(EXPECTED.update);
+    });
+  });
+  test("a root built by hand (new + setAsRoot + reset) is the same as the model's", () => {
+    const creator = createTreeOnceCreator();
+    const model = getTranslationModel(creator);
+    const root = new TranslationGroup("survey", creator.survey, model);
+    root.setAsRoot();
+    root.reset();
+    expect(root.isRoot).toBeTruthy();
+    expect(getTreeSnapshot(root)).toEqual(getTreeSnapshot(model.root));
+    expect(getTreeSnapshot(root)).toEqual(EXPECTED.all.tree);
+  });
+});
+
+describe("Translation tab: no \"All Pages\" on a large survey", () => {
+  // Elements (questions and panels): page1 3, page2 2, page3 1. The "de" strings live on page2 only.
+  const getLargeJSON = (): any => ({
+    pages: [
+      { name: "page1", elements: [{ type: "panel", name: "panel1", elements: [{ type: "text", name: "q1", title: "Question 1" }] }, { type: "text", name: "q2" }] },
+      { name: "page2", elements: [{ type: "text", name: "q3", title: { default: "Question 3", de: "Frage 3" } }, { type: "text", name: "q4" }] },
+      { name: "page3", elements: [{ type: "text", name: "q5", title: "Question 5" }] }
+    ]
+  });
+  let savedMax: number;
+  beforeEach(() => {
+    savedMax = settings.translation.maxElementsForAllPages;
+    settings.translation.maxElementsForAllPages = 5;
+  });
+  afterEach(() => {
+    settings.translation.maxElementsForAllPages = savedMax;
+  });
+  const createCreator = (options: any = {}, json: any = getLargeJSON()): CreatorTester => {
+    const creator = new CreatorTester(Object.assign({ showTranslationTab: true }, options));
+    creator.JSON = json;
+    return creator;
+  };
+  const getFilterAction = (creator: CreatorTester): Action => <Action>creator.toolbar.getActionById("svc-translation-filter-page");
+  const getFilterItemIds = (creator: CreatorTester): Array<any> => (<ListModel>getFilterAction(creator).data).actions.map(item => item.id);
+  const getSelectedFilterId = (creator: CreatorTester): any => {
+    const selected = (<ListModel>getFilterAction(creator).data).selectedItem;
+    return !!selected ? selected.id : undefined;
+  };
+  const getStringsMatrixFor = (model: any, locStr: any): QuestionMatrixDropdownModel =>
+    model.stringsSurvey.getAllQuestions().filter((q: any) => q.rows[0]["translationData"].locString === locStr)[0];
+  const getStringsOwnerNames = (model: any): Array<string> =>
+    model.stringsSurvey.getAllQuestions().map((q: any) => q.rows[0]["translationData"].context.name);
+
+  test("above the limit the tab opens on the first page, built once, with no \"All Pages\" item", () => {
+    const creator = createCreator();
+    const builds = countRootBuilds(creator, () => { creator.activeTab = "translation"; });
+    const model = getTranslationModel(creator);
+    expect(model.canShowAllPages).toBe(false);
+    expect(model.filteredPage.name).toBe("page1");
+    // The first page keeps the survey as the root, cut down to page1.
+    expect(builds).toEqual({ main: 1, used: 0, copy: 0, page: 0, other: 0 });
+    expect(getFilterItemIds(creator)).toEqual(["page1", "page2", "page3"]);
+    expect(getSelectedFilterId(creator)).toBe("page1");
+    expect(getFilterAction(creator).title).toBe("page1");
+    const names = getStringsOwnerNames(model);
+    expect(names.indexOf("q1") > -1).toBe(true);
+    expect(names.indexOf("q3") > -1).toBe(false);
+  });
+  test("at the limit, on a single page or with the limit off, \"All Pages\" stays", () => {
+    settings.translation.maxElementsForAllPages = 6;
+    let creator = createCreator();
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).filteredPage).toBeFalsy();
+    expect(getFilterItemIds(creator)[0]).toBe(null);
+
+    settings.translation.maxElementsForAllPages = 1;
+    creator = createCreator({}, { elements: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] });
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).canShowAllPages).toBe(true);
+    expect(getTranslationModel(creator).filteredPage).toBeFalsy();
+
+    settings.translation.maxElementsForAllPages = 0;
+    creator = createCreator();
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).filteredPage).toBeFalsy();
+    expect(getFilterItemIds(creator)).toEqual([null, "page1", "page2", "page3"]);
+  });
+  test("nested panels and questions are counted", () => {
+    const json = { pages: [
+      { name: "p1", elements: [{ type: "panel", name: "pn1", elements: [{ type: "panel", name: "pn2", elements: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] }] }] },
+      { name: "p2", elements: <Array<any>>[{ type: "text", name: "q3" }] }
+    ] };
+    let creator = createCreator({}, JSON.parse(JSON.stringify(json)));
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).canShowAllPages).toBe(true); // 5 elements
+    json.pages[1].elements.push({ type: "text", name: "q4" });
+    creator = createCreator({}, json);
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).canShowAllPages).toBe(false); // 6 elements
+  });
+  test("the element count does not build the rows of the pages", () => {
+    const creator = createCreator();
+    const pages = creator.survey.pages;
+    expect(pages[2].wasRendered).toBe(false);
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).canShowAllPages).toBe(false);
+    expect(pages[2].wasRendered).toBe(false);
+  });
+  test("the element count is the same without the rows of the pages", () => {
+    ComponentCollection.Instance.add({
+      name: "translationcountcomposite",
+      elementsJSON: [{ type: "text", name: "item1" }, { type: "text", name: "item2" }]
+    });
+    const json = { pages: [
+      { name: "p1", elements: [{ type: "text", name: "first" }] },
+      { name: "p2", elements: [
+        { type: "panel", name: "pn1", elements: [{ type: "multipletext", name: "mt", items: [{ name: "i1" }, { name: "i2" }] }] },
+        { type: "paneldynamic", name: "pd", panelCount: 2, templateElements: [{ type: "text", name: "pdq1" }, { type: "panel", name: "pdpn", elements: [{ type: "text", name: "pdq2" }] }] },
+        { type: "paneldynamic", name: "outer", templateElements: [
+          { type: "paneldynamic", name: "inner", templateElements: [{ type: "text", name: "deep" }] },
+          { type: "matrixdropdown", name: "tm", rows: ["r1"], columns: [{ name: "c1", cellType: "text" }] }
+        ] }
+      ] },
+      { name: "p3", elements: [
+        { type: "matrixdynamic", name: "md", rowCount: 2, columns: [{ name: "c1", cellType: "text" }, { name: "c2", cellType: "dropdown" }] },
+        { type: "matrixdropdown", name: "mdd", rows: ["r1", "r2"], columns: [{ name: "c1", cellType: "text" }] },
+        { type: "translationcountcomposite", name: "comp" },
+        { type: "checkbox", name: "chk", choices: [{ value: 1, elements: [{ type: "text", name: "chkq" }] }, 2] }
+      ] }
+    ] };
+    const expected = createCreator({}, json).survey;
+    const count = expected.getAllQuestions(false, false, true).length + expected.getAllPanels().length;
+    expect(count > 12).toBe(true);
+
+    settings.translation.maxElementsForAllPages = count;
+    let creator = createCreator({}, json);
+    expect(creator.survey.pages[2].wasRendered).toBe(false);
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).canShowAllPages).toBe(true);
+
+    settings.translation.maxElementsForAllPages = count - 1;
+    creator = createCreator({}, json);
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).canShowAllPages).toBe(false);
+
+    // The pages that have rendered are not counted twice.
+    creator = createCreator({}, json);
+    creator.survey.pages.forEach(page => page.onFirstRendering());
+    creator.activeTab = "translation";
+    expect(getTranslationModel(creator).canShowAllPages).toBe(false);
+    settings.translation.maxElementsForAllPages = count;
+    expect(getTranslationModel(creator).canShowAllPages).toBe(true);
+    ComponentCollection.Instance.clear();
+  });
+  test("the selected page is kept on creator.JSON while it exists, otherwise the first page is shown", () => {
+    const creator = createCreator();
+    creator.activeTab = "translation";
+    const model = getTranslationModel(creator);
+    model.filteredPage = creator.survey.getPageByName("page3");
+    creator.JSON = getLargeJSON();
+    expect(model.filteredPage).toBe(creator.survey.getPageByName("page3"));
+    expect(getSelectedFilterId(creator)).toBe("page3");
+    expect(getFilterItemIds(creator)).toEqual(["page1", "page2", "page3"]);
+    const json = getLargeJSON();
+    json.pages.splice(2, 1);
+    json.pages[0].elements.push({ type: "text", name: "q6" });
+    creator.JSON = json;
+    expect(model.filteredPage).toBe(creator.survey.pages[0]);
+    expect(getSelectedFilterId(creator)).toBe("page1");
+    expect(getFilterItemIds(creator)).toEqual(["page1", "page2"]);
+  });
+  test("deleting the shown page shows the first page", () => {
+    // The survey keeps 4 elements after the deletion - still above the limit.
+    settings.translation.maxElementsForAllPages = 3;
+    const creator = createCreator();
+    creator.activeTab = "translation";
+    const model = getTranslationModel(creator);
+    model.filteredPage = creator.survey.getPageByName("page2");
+    creator.survey.removePage(creator.survey.getPageByName("page2"));
+    expect(model.filteredPage).toBe(creator.survey.pages[0]);
+    expect(getSelectedFilterId(creator)).toBe("page1");
+  });
+  test("an edit in a page shown later writes to its string, and undo restores it", () => {
+    const creator = createCreator();
+    creator.activeTab = "translation";
+    const model = getTranslationModel(creator);
+    model.filteredPage = creator.survey.getPageByName("page3");
+    const q5 = creator.survey.getQuestionByName("q5");
+    const matrix = getStringsMatrixFor(model, q5.locTitle);
+    matrix.visibleRows[0].cells[0].question.value = "New title";
+    expect(q5.title).toBe("New title");
+    creator.undo();
+    expect(q5.title).toBe("Question 5");
+  });
+  test("the locales list, CSV export, locale deletion and merge cover the whole survey", () => {
+    const creator = createCreator();
+    creator.activeTab = "translation";
+    const model = <Translation>getTranslationModel(creator);
+    expect(model.filteredPage.name).toBe("page1");
+    expect(model.locales.slice()).toEqual(["", "de"]);
+    const csv = model.exportToCSV();
+    expect(csv.indexOf("survey.page2.q3.title") > -1).toBe(true);
+    expect(csv.indexOf("Frage 3") > -1).toBe(true);
+    const q3 = creator.survey.getQuestionByName("q3");
+    model.deleteLocaleStrings("de");
+    expect(q3.locTitle.getLocaleText("de")).toBeFalsy();
+    expect(q3.locTitle.getLocaleText("")).toBe("Question 3");
+
+    const q1 = creator.survey.getQuestionByName("q1");
+    q1.locTitle.setLocaleText("en", "English question 1");
+    q3.locTitle.setLocaleText("en", "English question 3");
+    model.reset();
+    expect(model.canMergeLocaleWithDefault).toBe(true);
+    model.mergeLocaleWithDefault();
+    expect(q1.locTitle.getLocaleText("")).toBe("English question 1");
+    expect(q3.locTitle.getLocaleText("")).toBe("English question 3");
+  });
+  test("side-by-side grid view: the same rule", () => {
+    const creator = createCreator({ translationMode: "sideBySide", translationSideBySideView: "grid" });
+    creator.activeTab = "translation";
+    const model = getTranslationModel(creator);
+    expect(model.isSideBySideGrid).toBe(true);
+    expect(model.filteredPage.name).toBe("page1");
+    expect(getFilterItemIds(creator)).toEqual(["page1", "page2", "page3"]);
+    model.filteredPage = creator.survey.getPageByName("page2");
+    creator.JSON = getLargeJSON();
+    expect(model.filteredPage).toBe(creator.survey.getPageByName("page2"));
+  });
+  test("a model the tab did not create is not limited", () => {
+    const creator = createCreator();
+    const translation = new Translation(creator.survey, creator);
+    translation.reset();
+    expect(translation.canShowAllPages).toBe(true);
+    expect(translation.filteredPage).toBeFalsy();
+  });
+});
+
+describe("Translation tab: a large survey builds the strings of one page", () => {
+  // Every question has a title, so it is a used string and the default filter shows it.
+  const getPagesJSON = (pageCount: number): any => {
+    const pages = [];
+    for (let p = 1; p <= pageCount; p++) {
+      const elements = [];
+      for (let q = 1; q <= 10; q++) {
+        elements.push({ type: "text", name: "p" + p + "q" + q, title: "Question " + p + "." + q });
+      }
+      pages.push({ name: "page" + p, elements: elements });
+    }
+    return { title: "Survey title", pages: pages };
+  };
+  const getBuiltStrings = (pageCount: number, options: any = {}): any => {
+    const creator = new CreatorTester(Object.assign({ showTranslationTab: true }, options));
+    creator.JSON = getPagesJSON(pageCount);
+    const spy = vi.spyOn(<any>TranslationGroup.prototype, "fillItems");
+    try {
+      creator.activeTab = "translation";
+      const model = getTranslationModel(creator);
+      return {
+        matrices: model.stringsSurvey.getAllQuestions().length,
+        items: model.root.allLocItems.length,
+        groups: spy.mock.contexts.filter((group: any) => group.translation === model).length,
+        page: !!model.filteredPage ? model.filteredPage.name : undefined
+      };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  test("the default element limit is 500", () => {
+    expect(settings.translation.maxElementsForAllPages).toBe(500);
+  });
+  test("the strings built do not grow with the number of pages", () => {
+    const expected = { matrices: 11, items: 11, groups: 12, page: "page1" };
+    const n = getBuiltStrings(60);
+    const n2 = getBuiltStrings(120);
+    expect(n).toEqual(expected);
+    expect(n2).toEqual(n);
+  });
+  test("side-by-side grid view: the strings built do not grow with the number of pages", () => {
+    const options = { translationMode: "sideBySide", translationSideBySideView: "grid" };
+    const expected = { matrices: 11, items: 11, groups: 12, page: "page1" };
+    const n = getBuiltStrings(60, options);
+    const n2 = getBuiltStrings(120, options);
+    expect(n).toEqual(expected);
+    expect(n2).toEqual(n);
+  });
+  test("below the limit the strings of all pages are built", () => {
+    expect(getBuiltStrings(4)).toEqual({ matrices: 41, items: 41, groups: 45, page: undefined });
+  });
 });

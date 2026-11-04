@@ -69,6 +69,30 @@ test("Test string editor content editable", (): any => {
   expect(stringEditorQuestion3Description.contentEditable).toEqual(false);
 });
 
+test("Reset the placeholder cache when the loc string changes via setLocString", (): any => {
+  const creator = new CreatorTester();
+  const survey = new SurveyModel({ elements: [{ type: "text", name: "q1" }, { type: "text", name: "q2" }] });
+  const descProp: any = Serializer.findProperty("question", "description");
+  const prevPlaceholder = descProp.placeholder;
+  descProp.placeholder = undefined;
+  try {
+    const locDesc1 = new LocalizableString(survey.getQuestionByName("q1"), false, "description");
+    const se = new StringEditorViewModelBase(locDesc1, creator);
+    // No placeholder configured and no text -> the description editor is hidden.
+    expect(se.placeholder).toEqual("");
+    expect(se.className("").indexOf("svc-string-editor--hidden") !== -1).toBe(true);
+
+    // A placeholder becomes available, and the same editor model is reused for another empty
+    // description (as a React component is now that element ids are deterministic across reloads).
+    descProp.placeholder = "Q placeholder";
+    se.setLocString(new LocalizableString(survey.getQuestionByName("q2"), false, "description"));
+
+    expect(se.placeholder).not.toEqual("");
+    expect(se.className("").indexOf("svc-string-editor--hidden") !== -1).toBe(false);
+  } finally {
+    descProp.placeholder = prevPlaceholder;
+  }
+});
 test("Test string editor select questions items readonly", (): any => {
 
   function checkItemEdit() {
@@ -363,6 +387,28 @@ test("Editing dynamic panel template title/description on the design surface upd
   descriptionEditor.onBlur({ target: { innerText: "", innerHTML: "", setAttribute: () => { }, removeAttribute: () => { } } });
   expect(templateTitleQuestion.value).toBeFalsy();
   expect(templateDescriptionQuestion.value).toBeFalsy();
+});
+test("Keep trailing spaces in the survey title edited on the design surface, Bug#8004", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    title: "Survey",
+    pages: [{ name: "page1", elements: [{ type: "text", name: "q1" }] }]
+  };
+  const survey = creator.survey;
+  let modifiedCounter = 0;
+  creator.onModified.add(() => { modifiedCounter++; });
+  const editor = new StringEditorViewModelBase(survey.locTitle, creator);
+  expect(survey.locTitle.allowLineBreaks).toBeFalsy();
+  const target = { innerText: "Survey", textContent: "Survey", innerHTML: "Survey", focus: () => { }, parentElement: { click: () => { } }, setAttribute: () => { }, removeAttribute: () => { } };
+  editor.onFocus({ target: target });
+  target.textContent = "Survey  ";
+  target.innerHTML = "Survey  ";
+  // A browser drops trailing spaces from innerText once the single-line editor is rendered with "white-space: normal" on blur
+  target.innerText = "Survey";
+  editor.onBlur({ target: target });
+  expect(survey.title).toEqual("Survey  ");
+  expect(creator.JSON.title).toEqual("Survey  ");
+  expect(modifiedCounter).toBe(1);
 });
 test("Test string editor inplaceEditChoiceValues + correct non-unique value", (): any => {
   let creator = new CreatorTester();
@@ -1305,3 +1351,4 @@ test("onCollectionItemDeleting should fire when removing matrixdropdown columns 
   expect(deletingLog).toContain("columns:Column 1");
   expect(question.columns.map(c => c.name)).toEqual(["Column 1"]);
 });
+

@@ -1,4 +1,5 @@
-import { url, compareScreenshot, test, setJSON } from "./helper";
+import { expect } from "playwright/test";
+import { url, compareScreenshot, test, setJSON, resetHoverToCreator } from "./helper";
 const title = "Property Grid Screenshot";
 
 test.describe(title, () => {
@@ -26,7 +27,8 @@ test.describe(title, () => {
     });
     await page.click(".svc-question__content");
     await page.getByRole("button", { name: "Choice Options" }).click();
-    await page.click(".spg-action-button[title='Show Details']");
+    await page.click(".sd-action[title='Show Details']");
+    await resetHoverToCreator(page);
     await compareScreenshot(page, ".spg-table__cell.spg-table__cell--detail-panel", "pg-checkbox-detail-panel.png");
   });
   test("PG: check dropdown inside matrix", async ({ page }) => {
@@ -82,11 +84,26 @@ test.describe(title, () => {
       ]
     });
 
-    const tagbox = page.locator(".spg-tagbox");
+    const tagbox = page.locator(".spg-question .sd-tagbox");
     await page.getByText("tagbox").click();
     await compareScreenshot(page, tagbox, "pg-tagbox.png");
 
     await tagbox.getByRole("button", { name: "Clear" }).click();
     await compareScreenshot(page, tagbox, "pg-tagbox-empty.png");
+  });
+
+  test("PG: first question after tab from search", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.evaluate(() => {
+      window["creator"].propertyGridNavigationMode = "buttons";
+    });
+    await page.locator(".svc-sidebar-tabs").getByTitle("Pages").click();
+    const panel = page.locator(".spg-root-modern .spg-page").first();
+    const question = panel.locator(".spg-question").first();
+    await expect(question).toHaveAttribute("data-name", "pages");
+    await page.locator(".svc-side-bar .svc-search__input").focus();
+    await page.keyboard.press("Tab");
+    await resetHoverToCreator(page);
+    await compareScreenshot(page, panel, "pg-pages-first-question.png");
   });
 });

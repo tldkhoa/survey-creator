@@ -15,13 +15,15 @@ This step-by-step tutorial will help you get started with the [Survey Creator](h
 
 ## Link Resources
 
-Survey Creator consists of two parts: `survey-creator-core` (platform-independent code) and `survey-creator-js` (view models). Each part includes style sheets and scripts. Insert links to these resources within the `<head>` tag on your HTML page as shown below. Survey Creator also requires [SurveyJS Form Library resources](/form-library/documentation/get-started-html-css-javascript#link-surveyjs-resources) and a script with predefined theme configurations (if you are going to use [Theme Editor](https://surveyjs.io/survey-creator/documentation/theme-editor)). Link them _before_ the Survey Creator resources:
+### Add Scripts and Style Sheets
+
+Survey Creator consists of two parts: `survey-creator-core` (platform-independent code) and `survey-creator-js` (view models). Each part includes stylesheets and scripts. Insert links to these resources within the `<head>` tag on your HTML page as shown below. Survey Creator also requires [SurveyJS Form Library resources](/form-library/documentation/get-started-html-css-javascript#link-surveyjs-resources) and a script with [predefined theme configurations](/documentation/themes-and-custom-styles) (if you are going to use [Theme Editor](https://surveyjs.io/survey-creator/documentation/theme-editor) or [runtime UI customization](/survey-creator/documentation/runtime-theme-customization)). Link them _before_ the Survey Creator resources:
 
 ```html
 <head>
     <!-- ... -->
     <!-- SurveyJS Form Library resources -->
-    <link  href="https://unpkg.com/survey-core/survey-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-core/survey-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-core/survey.core.min.js"></script>
     <script src="https://unpkg.com/survey-js-ui/survey-js-ui.min.js"></script>
 
@@ -29,9 +31,25 @@ Survey Creator consists of two parts: `survey-creator-core` (platform-independen
     <script src="https://unpkg.com/survey-core/themes/index.min.js"></script>
     
     <!-- Survey Creator resources -->
-    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-creator-core/survey-creator-core.min.js"></script>
     <script src="https://unpkg.com/survey-creator-js/survey-creator-js.min.js"></script>
+    <!-- ... -->
+</head>
+```
+
+### Add Fonts
+
+Starting with SurveyJS v3.0.4, fonts are no longer included in SurveyJS packages. Load Open Sans separately to preserve the default appearance, unless your application already does so. If you use a custom font, load it instead. Otherwise, the browser uses a fallback font, which may affect spacing and layout.
+
+To load Open Sans from Google Fonts, add the following links to the page's `<head>`. You can also host the font files yourself.
+
+```html
+<head>
+    <!-- ... -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
     <!-- ... -->
 </head>
 ```
@@ -66,17 +84,22 @@ const creator = new SurveyCreator.SurveyCreator(creatorOptions);
 <!DOCTYPE html>
 <html>
 <head>
+    <!-- Open Sans font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+
     <title>Survey Creator / Form Builder</title>
     <meta charset="utf-8">
-    <link  href="https://unpkg.com/survey-core/survey-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-core/survey-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-core/survey.core.min.js"></script>
     <script src="https://unpkg.com/survey-js-ui/survey-js-ui.min.js"></script>
     
-    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-creator-core/survey-creator-core.min.js"></script>
     <script src="https://unpkg.com/survey-creator-js/survey-creator-js.min.js"></script>
 
-    <script type="text/javascript" src="index.js"></script>
+    <script src="index.js"></script>
 </head>
 <body>
 
@@ -127,17 +150,22 @@ $(function() {
 <!DOCTYPE html>
 <html>
 <head>
+    <!-- Open Sans font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+
     <title>Survey Creator / Form Builder</title>
     <meta charset="utf-8">
-    <link  href="https://unpkg.com/survey-core/survey-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-core/survey-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-core/survey.core.min.js"></script>
     <script src="https://unpkg.com/survey-js-ui/survey-js-ui.min.js"></script>
     
-    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-creator-core/survey-creator-core.min.js"></script>
     <script src="https://unpkg.com/survey-creator-js/survey-creator-js.min.js"></script>
 
-    <script type="text/javascript" src="index.js"></script>
+    <script src="index.js"></script>
 </head>
 <body>
     <div id="surveyCreator" style="height: 100vh;"></div>
@@ -266,17 +294,22 @@ creator.text = window.localStorage.getItem("survey-json") || JSON.stringify(defa
 <!DOCTYPE html>
 <html>
 <head>
+    <!-- Open Sans font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+
     <title>Survey Creator / Form Builder</title>
     <meta charset="utf-8">
-    <link  href="https://unpkg.com/survey-core/survey-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-core/survey-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-core/survey.core.min.js"></script>
     <script src="https://unpkg.com/survey-js-ui/survey-js-ui.min.js"></script>
     
-    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-creator-core/survey-creator-core.min.js"></script>
     <script src="https://unpkg.com/survey-creator-js/survey-creator-js.min.js"></script>
 
-    <script type="text/javascript" src="index.js"></script>
+    <script src="index.js"></script>
 </head>
 <body>
     <div id="surveyCreator" style="height: 100vh;"></div>
@@ -382,17 +415,22 @@ creator.onUploadFile.add((_, options) => {
 <!DOCTYPE html>
 <html>
 <head>
+    <!-- Open Sans font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+
     <title>Survey Creator / Form Builder</title>
     <meta charset="utf-8">
-    <link  href="https://unpkg.com/survey-core/survey-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-core/survey-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-core/survey.core.min.js"></script>
     <script src="https://unpkg.com/survey-js-ui/survey-js-ui.min.js"></script>
     
-    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" type="text/css" rel="stylesheet">
+    <link  href="https://unpkg.com/survey-creator-core/survey-creator-core.min.css" rel="stylesheet">
     <script src="https://unpkg.com/survey-creator-core/survey-creator-core.min.js"></script>
     <script src="https://unpkg.com/survey-creator-js/survey-creator-js.min.js"></script>
 
-    <script type="text/javascript" src="index.js"></script>
+    <script src="index.js"></script>
 </head>
 <body>
     <div id="surveyCreator" style="height: 100vh;"></div>

@@ -1,4 +1,4 @@
-import { Base, CssClassBuilder, property, Serializer, SurveyModel } from "survey-core";
+import { Action, ActionContainer, Base, toCssClasses, property, Serializer, SurveyModel } from "survey-core";
 import { SurveyCreatorModel } from "../../creator-base";
 import { getAcceptedTypesByContentMode } from "../../utils/utils";
 import "./logo-image.scss";
@@ -13,9 +13,7 @@ export class LogoImageViewModel extends Base {
     return !this.creator.readOnly && (!property.overridingProperty || !survey[property.overridingProperty]);
   }
   public get containerCss() {
-    return new CssClassBuilder()
-      .append("svc-logo-image-container")
-      .append("svc-logo-image-container--editable", this.allowEdit).toString();
+    return toCssClasses("svc-logo-image-container", this.allowEdit && "svc-logo-image-container--editable");
   }
   @property({ defaultValue: false }) isUploading;
   public get survey(): SurveyModel {
@@ -48,5 +46,43 @@ export class LogoImageViewModel extends Base {
   }
   public get acceptedTypes(): string {
     return getAcceptedTypesByContentMode("image");
+  }
+  protected createActionsContainer(): ActionContainer {
+    const container = new ActionContainer();
+    container.containerCss = "svc-logo-image-controls";
+    container.setActionsAppearance({ style: "neutral", mode: "quaternary-surface", size: "small" });
+    container.setItems(this.createActions());
+    return container;
+  }
+  protected createActions(): Array<Action> {
+    return [
+      new Action({
+        id: "add",
+        iconName: "icon-choosefile",
+        title: this.creator.getLocString("ed.selectFile"),
+        showTitle: false,
+        appearance: { style: "brand" },
+        action: () => {
+          this.chooseFile(this);
+        }
+      }),
+      new Action({
+        id: "remove",
+        iconName: "icon-clear",
+        title: this.creator.getLocString("ed.removeFile"),
+        showTitle: false,
+        appearance: { style: "alert" },
+        action: () => {
+          this.remove(this);
+        }
+      }),
+    ];
+  }
+  private actionsContainerValue?: ActionContainer;
+  public get actionsContainer() {
+    if (!this.actionsContainerValue) {
+      this.actionsContainerValue = this.createActionsContainer();
+    }
+    return this.actionsContainerValue;
   }
 }

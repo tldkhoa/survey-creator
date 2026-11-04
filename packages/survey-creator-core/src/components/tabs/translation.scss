@@ -3,12 +3,10 @@
 .svc-tab-translation {
   width: 100%;
   height: 100%;
-  background-color: var(--ctr-surface-background-color, var(--sjs-special-background, #edf9f7ff));
 }
 
 .svc-translation-tab {
-  /* disable library transition animations */
-  --sjs-transition-duration: 0ms;
+  background-color: var(--sjs2-color-utility-surface-translations);
 }
 
 .svc-translation-tab--empty {
@@ -23,57 +21,40 @@
 }
 
 .st-properties {
-  background-color: var(--ctr-property-grid-background-color, var(--sjs-layer-1-background-500, #ffffffff));
+  background-color: var(--sjs2-color-bg-basic-primary);
   flex-grow: 1;
-  padding-right: calcSize(4);
-  padding-left: calcSize(4);
-  padding-top: calcSize(2);
+  padding-right: var(--sjs2-spacing-x400);
+  padding-left: var(--sjs2-spacing-x400);
+  padding-top: var(--sjs2-spacing-x200);
 
   .spg-table {
     .spg-table__cell:first-of-type {
-      width: calcSize(5);
+      width: var(--sjs2-size-x500);
     }
     .sd-table__cell--drag,
     .spg-table__cell--actions {
       &,
       & + sv-ng-matrixdropdown-cell {
         & + .spg-table__cell {
-          width: calcSize(5);
+          width: var(--sjs2-size-x500);
         }
       }
     }
 
     .spg-table__question-wrapper {
-      @include ctrDefaultFont;
-      padding: calcSize(1.5) calcSize(1);
-      color: var(--ctr-checkbox-text-color, var(--sjs-layer-1-foreground-100, #000000e6));
+      @include sjs2--typography--default;
+      padding: var(--sjs2-spacing-x150) var(--sjs2-spacing-x100);
+      color: var(--sjs2-color-fg-basic-primary);
 
       .spg-checkbox {
         margin: 0;
-      }
-
-      .spg-selectbase__label {
-        gap: 0;
-      }
-    }
-
-    .spg-checkbox--disabled {
-      .spg-checkbox__caption {
-        color: var(--ctr-checkbox-text-color-disabled, var(--sjs-layer-1-foreground-100, #000000e6));
-      }
-
-      .spg-checkbox__rectangle,
-      .spg-checkbox__rectangle:hover {
-        border: var(--ctr-checkbox-border-width, var(--sjs-stroke-x1)) solid
-          var(--ctr-checkbox-border-color-disabled, var(--sjs-border-10, #dcdcdcff));
-        background: var(--ctr-checkbox-background-color-disabled, var(--sjs-layer-1-background-500, #ffffffff));
       }
     }
   }
 
   .spg-matrixdynamic__dragged-row {
-    @include ctrDefaultFont;
-    color: var(--ctr-checkbox-text-color, var(--sjs-layer-1-foreground-100, #000000e6));
+    @include sjs2--typography--default;
+    color: var(--sjs2-color-fg-basic-primary);
 
     .spg-table__cell:nth-child(3) {
       flex: 1;
@@ -99,21 +80,30 @@
   flex-shrink: 0;
   flex-grow: 0;
   width: 450px;
-  border-left: var(--ctr-property-grid-border-width-left, var(--sjs-stroke-x1)) solid
-    var(--ctr-property-grid-border-color, var(--sjs-border-25, #d4d4d4ff));
+  border-left: var(--sjs2-border-width-x100) solid var(--sjs2-color-border-basic-secondary);
 }
 
-.st-property-panel .spg-panel__content .spg-row {
-  margin-top: 0;
-}
+// .st-property-panel .spg-panel__content .spg-row {
+//   margin-top: 0;
+// }
 
-.st-property-panel .spg-panel__content .spg-row:first-child {
-  margin-top: calcSize(2);
+// .st-property-panel .spg-panel__content .spg-row:first-child {
+//   margin-top: var(--sjs2-spacing-x200);
+// }
+
+// The side-by-side language settings survey: its page is a property grid category
+// (see createSettingsSurvey), so its rows keep the row spacing of the designer's property
+// grid categories. Without it the title-less progress link sits right against the target
+// language dropdown - the other questions get their air from the padding of their titles.
+.st-language-settings__content {
+  row-gap: var(--sjs2-spacing-x200);
+  column-gap: var(--sjs2-spacing-x200);
 }
 
 .st-strings-header {
   .st-table__cell {
-    background-color: var(--ctr-string-table-header-background-color, var(--sjs-layer-3-background-500, #f4f4f4ff));
+    background: none;
+    background-color: var(--sjs2-color-bg-basic-secondary);
     height: auto;
   }
 }
@@ -123,28 +113,25 @@
   height: fit-content;
   max-height: 100%;
   overflow-y: auto;
-  background-color: var(--ctr-string-table-background-color, var(--sjs-layer-3-background-500, #f4f4f4ff));
+  background-color: var(--sjs2-color-bg-basic-secondary);
 }
 
 .st-title.st-panel__title,
 .st-table__cell.st-table__cell--header {
-  @include ctrSmallBoldFont;
+  @include sjs2--typography--small-strong;
   text-align: left;
 }
 
 .st-table__cell.st-table__cell--header {
-  color: var(--ctr-string-table-header-text-color, var(--sjs-layer-3-foreground-75, #000000bf));
+  color: var(--sjs2-color-fg-basic-primary-muted);
 }
 
 .st-title.st-panel__title {
   margin: 0;
-  color: var(--ctr-string-table-group-header-text-color, var(--sjs-layer-2-foreground-75, #000000bf));
-  background-color: var(--ctr-string-table-group-header-background-color, var(--sjs-layer-2-background-500, #f8f8f8ff));
-  border-bottom: 1px solid var(--ctr-string-table-row-border-color, var(--sjs-border-10, #dcdcdcff));
-  padding: var(--ctr-string-table-row-padding-top, var(--sjs-spacing-x1))
-    var(--ctr-string-table-row-padding-right, var(--sjs-spacing-x3))
-    var(--ctr-string-table-row-padding-bottom, var(--sjs-spacing-x1))
-    var(--ctr-string-table-row-padding-left, var(--sjs-spacing-x3));
+  color: var(--sjs2-color-fg-basic-primary-muted);
+  background-color: var(--sjs2-color-component-formbox-design-bg);
+  border-bottom: var(--sjs2-border-width-x100) solid var(--sjs2-color-border-basic-secondary);
+  padding: var(--sjs2-spacing-x100) var(--sjs2-spacing-x300);
 }
 
 .st-table {
@@ -158,26 +145,26 @@
   display: block;
   flex: 1 1;
   box-sizing: border-box;
-  background-color: var(--ctr-string-table-row-background-color, var(--sjs-layer-1-background-500, #ffffffff));
-  border-bottom: 1px solid var(--ctr-string-table-row-border-color, var(--sjs-border-10, #dcdcdcff));
-  padding: calcSize(1) 0;
+  background-color: var(--sjs2-color-bg-basic-primary);
+  border-bottom: var(--sjs2-border-width-x100) solid var(--sjs2-color-border-basic-secondary);
+  padding: var(--sjs2-spacing-x100) 0;
 }
 
 td.st-table__cell:first-of-type {
-  @include ctrDefaultBoldFont;
-  color: var(--ctr-string-table-row-text-color-title, var(--sjs-layer-1-foreground-100, #000000e6));
+  @include sjs2--typography--default-strong;
+  color: var(--sjs2-color-fg-basic-primary);
   max-width: 300px;
-  padding-right: calcSize(3);
+  padding-right: var(--sjs2-spacing-x300);
 
   span {
     display: inline-block;
-    padding-left: calcSize(3);
+    padding-left: var(--sjs2-spacing-x300);
   }
 }
 
 .st-panel-indent .st-table__cell:first-of-type {
   span {
-    padding-left: calcSize(6);
+    padding-left: var(--sjs2-spacing-x600);
   }
 }
 
@@ -188,68 +175,25 @@ td.st-table__cell:first-of-type {
   border-spacing: 0;
 }
 
-.st-comment {
-  @include ctrDefaultFont;
+.st-formbox__input {
+  @include sjs2--typography--default;
   display: block;
-  width: calc(100% - 3 * #{$base-unit});
+  width: calc(100% - var(--sjs2-spacing-x300));
   border: unset;
   outline: none;
-  background-color: var(--ctr-string-table-row-background-color, var(--sjs-layer-1-background-500, #ffffffff));
-  color: var(--ctr-string-table-row-text-color-title, var(--sjs-layer-1-foreground-100, #000000e6));
+  background-color: var(--sjs2-color-bg-basic-primary);
+  color: var(--sjs2-color-fg-basic-primary);
   resize: none;
   padding: 0;
 }
 
+.st-formbox--readonly .st-formbox__input {
+  cursor: default;
+}
+
 .sd-translation-line-skeleton {
-  min-height: var(--sjs-size-x5);
-  background-color: var(--sjs-layer-3-background-500, #f4f4f4ff);
-}
-
-.st-navigation-btn {
-  @include ctrDefaultBoldFont;
-  padding: var(--ctr-actionbar-button-padding-top-large-icon-text, var(--sjs-spacing-x1))
-    var(--ctr-actionbar-button-padding-right-large-icon-text, var(--sjs-spacing-x2))
-    var(--ctr-actionbar-button-padding-bottom-large-icon-text, var(--sjs-spacing-x1))
-    var(--ctr-actionbar-button-padding-left-large-icon-text, var(--sjs-spacing-x150));
-  border-radius: var(--ctr-actionbar-button-corner-radius, var(--sjs-corner-radius-x1));
-  white-space: nowrap;
-
-  .sd-action__icon {
-    width: var(--ctr-actionbar-button-icon-width, var(--sjs-font-size-x3));
-    height: var(--ctr-actionbar-button-icon-height, var(--sjs-font-size-x3));
-    margin-left: 0;
-  }
-}
-
-.st-navigation-btn:hover {
-  border-radius: var(--ctr-actionbar-button-corner-radius, var(--sjs-corner-radius-x1));
-  background: var(
-    --ctr-actionbar-button-background-color-hovered-colorful,
-    var(--sjs-primary-background-10, #19b3941a)
-  );
-}
-
-.st-navigation-btn.sd-action--icon {
-  padding: var(--ctr-actionbar-button-padding-top-large-icon, var(--sjs-spacing-x1))
-    var(--ctr-actionbar-button-padding-right-large-icon, var(--sjs-spacing-x1))
-    var(--ctr-actionbar-button-padding-bottom-large-icon, var(--sjs-spacing-x1))
-    var(--ctr-actionbar-button-padding-left-large-icon, var(--sjs-spacing-x1));
-  border-radius: var(--ctr-actionbar-button-corner-radius, var(--sjs-corner-radius-x1));
-
-  &:not(.sd-action--pressed) {
-    &:hover,
-    &:focus {
-      border-radius: var(--ctr-actionbar-button-corner-radius, var(--sjs-corner-radius-x1));
-      background: var(
-        --ctr-actionbar-button-background-color-hovered-colorful,
-        var(--sjs-primary-background-10, #19b3941a)
-      );
-    }
-  }
-
-  svg use {
-    fill: var(--ctr-actionbar-button-icon-color-colorful, var(--sjs-primary-background-500, #19b394ff));
-  }
+  min-height: var(--sjs2-size-x500);
+  background-color: var(--sjs2-color-bg-basic-secondary);
 }
 
 .svc-translation-machine {
@@ -269,62 +213,25 @@ td.st-table__cell:first-of-type {
 
 .st-translation-machine-from__btn {
   flex-direction: row-reverse;
-  padding: var(--ctr-actionbar-button-padding-top-large-text, var(--sjs-spacing-x1))
-    var(--ctr-actionbar-button-padding-right-large-text-drop-down, var(--sjs-spacing-x150))
-    var(--ctr-actionbar-button-padding-bottom-large-text, var(--sjs-spacing-x1))
-    var(--ctr-actionbar-button-padding-left-large-text, var(--sjs-spacing-x2));
-  gap: var(--ctr-actionbar-button-gap, var(--sjs-spacing-x1));
-  border-radius: var(--ctr-actionbar-button-corner-radius, var(--sjs-corner-radius-x1));
   white-space: nowrap;
-
-  .sd-action__title {
-    @include ctrDefaultBoldFont;
-    color: var(--ctr-actionbar-button-text-color, var(--sjs-primary-background-500, #19b394ff));
-  }
-
-  .sd-action__icon {
-    width: var(--ctr-actionbar-button-drop-down-arrow-width, var(--sjs-font-size-x2));
-    height: var(--ctr-actionbar-button-drop-down-arrow-height, var(--sjs-font-size-x2));
-    margin-left: 0;
-  }
-
-  &.sd-action--pressed:not(.sd-action--active) {
-    opacity: var(--ctr-actionbar-button-opacity-pressed, 0.5);
-    background: var(
-      --ctr-actionbar-button-background-color-hovered-colorful,
-      var(--sjs-primary-background-10, #19b3941a)
-    );
-  }
-
-  &:disabled {
-    opacity: 1;
-    color: var(--ctr-actionbar-button-text-color-disabled, var(--sjs-layer-1-foreground-100, #000000e6));
-
-    fill: var(--ctr-actionbar-button-icon-color-with-text-disabled, var(--sjs-layer-1-foreground-75, #000000bf));
-  }
+  --sd-action-icon-size: var(--sjs2-line-height-x200);
 }
 
 .st-translation-machine-from__btn:disabled .sd-action__title,
 .st-translation-machine-from__title {
-  @include ctrDefaultFont;
-  color: var(--ctr-string-table-title-caption-color, var(--sjs-layer-1-foreground-50, #00000080));
+  @include sjs2--typography--default;
+  color: var(--sjs2-color-fg-basic-secondary);
 }
 
 .st-body__footer {
   box-sizing: border-box;
-  padding: var(--ctr-string-table-title-padding-top, var(--sjs-spacing-x2))
-    var(--ctr-string-table-title-padding-right-actions, var(--sjs-spacing-x2))
-    var(--ctr-string-table-title-padding-bottom, var(--sjs-spacing-x2))
-    var(--ctr-string-table-title-padding-left, var(--sjs-spacing-x3));
-  border-bottom: var(--ctr-string-table-title-border-width-bottom, var(--sjs-stroke-x1)) solid
-    var(--ctr-string-table-title-border-color, var(--sjs-border-10, #dcdcdcff));
-  background: var(--ctr-string-table-title-background-color, var(--sjs-layer-1-background-500, #ffffffff));
+  padding: var(--sjs2-spacing-x200) var(--sjs2-spacing-x200) var(--sjs2-spacing-x200) var(--sjs2-spacing-x300);
+  border-bottom: var(--sjs2-border-width-x100) solid var(--sjs2-color-border-basic-secondary);
+  background: var(--sjs2-color-bg-basic-primary);
 }
 .st-translation-dialog .st-strings-wrapper {
-  border-radius: var(--ctr-string-table-corner-radius, var(--sjs-corner-radius-x05));
-  box-shadow: var(--ctr-shadow-small-offset-x, 0px) var(--ctr-shadow-small-offset-y, 1px)
-    var(--ctr-shadow-small-blur, 2px) var(--ctr-shadow-small-spread, 0px)
-    var(--ctr-shadow-small-color, var(--sjs-special-shadow, #00000040));
+  border-radius: var(--sjs2-radius-x050);
+  box-shadow: var(--sjs2-border-effect-surface-default);
   overflow: hidden;
 }
 
@@ -336,4 +243,277 @@ td.st-table__cell:first-of-type {
 
 .st-body {
   @include disableLibraryAnimations;
+}
+
+.st-panel {
+  .sd-panel__header {
+    padding: 0;
+  }
+}
+.st-row .sd-question__header-and-content-container {
+  padding: 0;
+}
+
+// The horizontal arrangement: the two panes share one scroll container - the root scrolls,
+// the panes do not. The rows of the panes are equalized pair by pair (see
+// TranslationRowEqualizer), so the two surveys have the same geometry and one scrollbar moves
+// both. The root is not the flex row itself: a flex container with a fixed height stretches
+// its children to its own box, not to the overflowing content, so the panes live in an inner
+// wrapper that grows with the content and the source pane's right border spans all of it.
+.st-side-by-side {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.st-side-by-side__panes {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-height: 100%;
+}
+
+.st-side-by-side__source,
+.st-side-by-side__target {
+  flex: 1 1 50%;
+  width: 50%;
+  min-width: 0;
+  height: auto;
+  overflow: visible;
+}
+
+.st-side-by-side__source {
+  border-right: var(--sjs2-border-width-x100) solid var(--sjs2-color-border-basic-secondary);
+}
+
+// No target language selected: the target pane is not rendered and the source pane, read-only,
+// is the whole surface.
+.st-side-by-side--no-target {
+  .st-side-by-side__source {
+    flex: 1 1 100%;
+    width: 100%;
+    border-right: none;
+  }
+}
+
+// The vertical arrangement: the source pane above the target pane, each half the surface high
+// and each with a scrollbar of its own (the model mirrors scrollTop between them).
+.st-side-by-side--vertical {
+  overflow: hidden;
+
+  .st-side-by-side__panes {
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .st-side-by-side__source,
+  .st-side-by-side__target {
+    flex: 1 1 50%;
+    width: 100%;
+    height: 50%;
+    overflow-y: auto;
+  }
+
+  .st-side-by-side__source {
+    border-right: none;
+    border-bottom: var(--sjs2-border-width-x100) solid var(--sjs2-color-border-basic-secondary);
+  }
+
+  &.st-side-by-side--no-target {
+    .st-side-by-side__source {
+      flex: 1 1 100%;
+      height: 100%;
+      border-bottom: none;
+    }
+  }
+}
+
+// The survey title row of the target pane: the translate action sits at the pane's right
+// edge, on the first title line - like the page/question translate actions - instead of
+// right after the title text, where a growing title would run into it. The action bar takes
+// the row space left of the title and pins the action at its far end.
+.st-side-by-side {
+  .sd-header__text .sv-title-actions {
+    align-items: flex-start;
+
+    .sv-title-actions__title {
+      flex: 0 1 auto;
+    }
+
+    .sv-action-title-bar {
+      flex: 1 1 auto;
+      justify-content: flex-end;
+    }
+  }
+}
+
+// A translated string can hold a long unbreakable word (a URL, an identifier). Title rows size
+// to their content, so such a word would expand the row beyond the pane, which clips it - and
+// the translate action rendered after the title text ends up outside the visible area.
+// "anywhere" (unlike "break-word") also shrinks the min-content size, so the word cannot
+// propagate its width up the flex chain of the survey header.
+.st-side-by-side {
+  .sd-title,
+  .sd-description {
+    overflow-wrap: anywhere;
+
+    // The browser default stylesheet gives [contenteditable] elements (the target pane's
+    // string editor) an overflow-wrap of its own, which blocks the inherited value.
+    .sv-string-editor {
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
+// The signature pad placeholder is click-through in the default theme (the user draws on the
+// canvas beneath it). The target pane renders a string editor inside it, so clicks must reach it.
+.st-side-by-side__target {
+  .sjs_sp_placeholder {
+    user-select: all;
+    pointer-events: all;
+  }
+}
+
+.st-page {
+  .sd-page__content {
+    row-gap: 0;
+    padding: 0;
+  }
+}
+
+// The per-element translation state of the target pane, shown by the translate title action
+// itself: the number of untranslated strings (nothing when there are none) and a chevron
+// pointing at the state of its inline strings block (see applyElementStateToAction). Nothing
+// to translate and all translated look the same - both mean "nothing for you here". The svg
+// selector outweighs the theme's action-icon fill rules.
+@mixin translationStateColor($color) {
+  --sd-action-title-color: #{$color};
+  --sd-action-hover-title-color: #{$color};
+  --sd-action-icon-color: #{$color};
+
+  svg use {
+    fill: $color;
+  }
+
+  .sd-action__title {
+    color: $color;
+  }
+}
+
+.svc-translation-state {
+  @include translationStateColor(var(--sjs2-color-fg-basic-primary-muted));
+
+  &.svc-translation-state--untranslated {
+    @include translationStateColor(var(--sjs2-color-fg-warning-primary));
+  }
+
+  // The open block: the chevron points up and the button stands out from both other states.
+  &.svc-translation-state--expanded {
+    @include translationStateColor(var(--sjs2-color-fg-brand-primary));
+
+    svg {
+      transform: rotate(180deg);
+    }
+  }
+}
+
+// The element strings dialog: the strings matrix of one element, in a survey of its own (see
+// createStringsHostSurvey). It is the dialog's content, not a survey the user fills in, so the
+// runtime survey's own frame and paddings are dropped.
+.st-element-strings-dialog {
+  .sd-root-modern,
+  .sd-container-modern,
+  .sd-body,
+  .sd-body__page,
+  .sd-page {
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+    margin: 0;
+    max-width: none;
+  }
+
+  .sd-page__content {
+    padding: 0;
+  }
+}
+
+// The dialog's own width. Its matrix holds a source and a target editor next to the string
+// names, so it needs far more room than the property editor dialogs this one is styled as -
+// their min-width is what the extra classes here are for (see .svc-property-editor in
+// property-grid.scss, whose selector is just as specific). All the width goes to the editors:
+// the string names keep their share of it (see stringsRowTitleWidthPercent). Capped by the
+// viewport, so a narrow screen scrolls the table instead of the page.
+.sv-popup--modal-popup.svc-property-editor.st-element-strings-dialog .sv-popup__container {
+  .sd-body,
+  .sv-components-column--expandable {
+    min-width: min(calc(var(--sjs2-base-unit-size) * 106), 80vw);
+  }
+}
+
+// The strings matrix of the dialog: its title row is the caption row, and its title actions are
+// the caption's buttons (auto-translate, all/used strings).
+.st-element-strings {
+  // The caption row names the element the dialog edits; its buttons end the row, at the
+  // dialog's right edge.
+  .sd-action-title-bar {
+    margin-left: auto;
+  }
+
+  // The language headers start where their editors do, as the grid view's header row does -
+  // the runtime matrix centers its column titles.
+  .sd-table__cell--header {
+    text-align: left;
+  }
+
+  // The first column: the name of the string a row edits, next to the two locale editors
+  // (see createStringsMatrix). A property name is not a text the user reads through - it stays
+  // at the muted weight of a label and wraps instead of stretching the column.
+  .sd-table__cell--row-text {
+    font-size: var(--sjs2-font-size-s, 12px);
+    line-height: var(--sjs2-line-height-s, 16px);
+    color: var(--sjs2-color-fg-basic-primary-muted);
+    overflow-wrap: anywhere;
+  }
+}
+
+// The flattened dropdown/tagbox choice list of the side-by-side panes. The item rows reuse
+// the svc-question__dropdown-choice classes, so the designer's collapse fade rules apply.
+.st-dropdown-choices--wrapper {
+  margin-top: var(--sjs2-spacing-x200);
+
+  .svc-question__dropdown-choice {
+    // The rows are display-only; typing goes into the string editor over the choice text.
+    input {
+      pointer-events: none;
+    }
+  }
+
+  .svc-question__dropdown-collapse-button {
+    margin-top: var(--sjs2-spacing-x100);
+  }
+}
+
+// An item of the target language dropdown list: the language name and, at the right edge, the
+// share of the survey already translated into it (nothing when the language has no translations).
+.svc-translation-locale-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sjs2-spacing-x100);
+  width: 100%;
+  min-width: 0;
+}
+
+.svc-translation-locale-item__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.svc-translation-locale-item__progress {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--sjs2-color-fg-basic-primary-muted);
 }

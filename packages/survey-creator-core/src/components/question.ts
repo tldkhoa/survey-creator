@@ -8,12 +8,13 @@ import {
   Question,
   ItemValue,
   Serializer,
+  JsonObject,
   IAction,
   ComputedUpdater,
   DragOrClickHelper,
   QuestionSelectBase,
   createDropdownActionModel,
-  CssClassBuilder,
+  toCssClasses,
   QuestionPanelDynamicModel,
   ListModel,
   Helpers,
@@ -21,7 +22,8 @@ import {
   classesToSelector,
   QuestionFactory,
   PopupModel,
-  QuestionCompositeModel
+  QuestionCompositeModel,
+  defaultActionBarCss
 } from "survey-core";
 import { SurveyCreatorModel } from "../creator-base";
 import { editorLocalization, getLocString } from "../editorLocalization";
@@ -35,7 +37,6 @@ import { StringItemsNavigatorBase } from "./string-editor";
 import { DragDropSurveyElements } from "../dragdrop-survey-elements";
 import { DropIndicatorPosition } from "../drag-drop-enums";
 import { QuestionToolbox, QuestionToolboxItem } from "../toolbox";
-import { listComponentCss } from "./list-theme";
 import { SurveyHelper } from "../survey-helper";
 import { DomDocumentHelper } from "survey-core";
 
@@ -43,6 +44,16 @@ export interface QuestionBannerParams {
   text: string;
   actionText: string;
   onClick: () => void;
+}
+
+interface IConvertToSelection {
+  item?: QuestionToolboxItem;
+  // The item whose subitems make the input type list; subitemsWithDefault: the list starts with its default subitem.
+  subitemsOwner?: QuestionToolboxItem;
+  subitemsWithDefault?: boolean;
+  // The selected subitem; the item itself when isDefaultSubitem is true.
+  subitem?: QuestionToolboxItem;
+  isDefaultSubitem?: boolean;
 }
 
 export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
@@ -96,19 +107,30 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
 
   rootCss() {
     const isStartWithNewLine = this.surveyElement.isQuestion && !(<Question>this.surveyElement).startWithNewLine;
-    return new CssClassBuilder()
-      .append(super.getCss())
-      .append("svc-question__adorner")
-      .append("svc-question__adorner--selected", !!this.creator.isElementSelected(this.surveyElement))
-      .append("svc-question__adorner--collapsed", this.renderedCollapsed)
-      .append("svc-question__adorner--start-with-new-line", isStartWithNewLine)
-      .append("svc-question__adorner--collapse-" + this.creator.expandCollapseButtonVisibility, true).toString();
+    return toCssClasses(
+      super.getCss(),
+      "svc-question__adorner",
+      !!this.creator.isElementSelected(this.surveyElement) && "svc-question__adorner--selected",
+      this.renderedCollapsed && "svc-question__adorner--collapsed",
+      isStartWithNewLine && "svc-question__adorner--start-with-new-line",
+      "svc-question__adorner--collapse-" + this.creator.expandCollapseButtonVisibility
+    );
   }
 
   css() {
     const isInsideCollapsed = this.dropIndicatorPosition === DropIndicatorPosition.Inside && this.collapsed;
 
-    if (!this.surveyElement.isInteractiveDesignElement) return "";
+    if (!this.surveyElement.isInteractiveDesignElement) {
+      // Non-interactive nested elements (e.g. a choice content panel) don't render the full
+      // adorner chrome, but they still act as drop targets. Emit the drag-over classes so the
+      // drop highlight appears when an element is dragged over them.
+      return toCssClasses(
+        isInsideCollapsed && "svc-question__content--collapsed-drag-over-inside",
+        this.dropIndicatorPosition === DropIndicatorPosition.Inside && !this.collapsed && "svc-question__content--drag-over-inside",
+        this.dropIndicatorPosition === DropIndicatorPosition.Top && "svc-question__content--drag-over-top",
+        this.dropIndicatorPosition === DropIndicatorPosition.Bottom && "svc-question__content--drag-over-bottom"
+      );
+    }
 
     if (isInsideCollapsed) {
       this.dragIn();
@@ -116,24 +138,24 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       this.dragOut();
     }
 
-    let result: string = new CssClassBuilder()
-      .append("svc-question__content")
-      .append("svc-question__content--composite-question", this.surveyElement instanceof QuestionCompositeModel)
-      .append("svc-question__content--" + this.surveyElement.getType(), typeof this.surveyElement.getType === "function")
-      .append("svc-question__content--selected", !!this.creator.isElementSelected(this.surveyElement))
-      .append("svc-question__content--empty", this.isEmptyElement)
-      .append("svc-question__content--empty-template", this.isEmptyTemplate)
-      .append("svc-question__content--collapsed", this.renderedCollapsed)
-      .append("svc-question__content--title-hidden", !this.surveyElement.hasTitle || (!this.surveyElement.isPanel && (this.surveyElement as Question).getTitleLocation() === "hidden"))
-      .append("svc-question__content--title-bottom", !!(this.surveyElement as Question).hasTitleOnBottom)
-      .append("svc-question__content--dragged", this.isBeingDragged)
-      .append("svc-question__content--collapsed-drag-over-inside", isInsideCollapsed)
-      .append("svc-question__content--drag-over-inside", this.dropIndicatorPosition === DropIndicatorPosition.Inside && !this.collapsed)
-      .append("svc-question__content--drag-over-top", this.dropIndicatorPosition === DropIndicatorPosition.Top)
-      .append("svc-question__content--drag-over-bottom", this.dropIndicatorPosition === DropIndicatorPosition.Bottom)
-      .append("svc-question__content--drag-over-right", this.dropIndicatorPosition === DropIndicatorPosition.Right)
-      .append("svc-question__content--drag-over-left", this.dropIndicatorPosition === DropIndicatorPosition.Left)
-      .toString();
+    let result: string = toCssClasses(
+      "svc-question__content",
+      this.surveyElement instanceof QuestionCompositeModel && "svc-question__content--composite-question",
+      typeof this.surveyElement.getType === "function" && "svc-question__content--" + this.surveyElement.getType(),
+      !!this.creator.isElementSelected(this.surveyElement) && "svc-question__content--selected",
+      this.isEmptyElement && "svc-question__content--empty",
+      this.isEmptyTemplate && "svc-question__content--empty-template",
+      this.renderedCollapsed && "svc-question__content--collapsed",
+      (!this.surveyElement.hasTitle || (!this.surveyElement.isPanel && (this.surveyElement as Question).getTitleLocation() === "hidden")) && "svc-question__content--title-hidden",
+      !!(this.surveyElement as Question).hasTitleOnBottom && "svc-question__content--title-bottom",
+      this.isBeingDragged && "svc-question__content--dragged",
+      isInsideCollapsed && "svc-question__content--collapsed-drag-over-inside",
+      this.dropIndicatorPosition === DropIndicatorPosition.Inside && !this.collapsed && "svc-question__content--drag-over-inside",
+      this.dropIndicatorPosition === DropIndicatorPosition.Top && "svc-question__content--drag-over-top",
+      this.dropIndicatorPosition === DropIndicatorPosition.Bottom && "svc-question__content--drag-over-bottom",
+      this.dropIndicatorPosition === DropIndicatorPosition.Right && "svc-question__content--drag-over-right",
+      this.dropIndicatorPosition === DropIndicatorPosition.Left && "svc-question__content--drag-over-left"
+    );
 
     if (!isInsideCollapsed && this.creator) {
       result = this.creator.getElementAddornerCssCallback(this.surveyElement, result);
@@ -189,11 +211,11 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     return (this.element)?.getPropertyValue("isMessagePanelVisible");
   }
   get cssCollapsedHiddenHeader(): string {
-    const css = new CssClassBuilder()
-      .append((this.element as PanelModel | Question).cssHeader)
-      .append("svc-element__header--hidden")
-      .append("svc-element__header--lazy", !this.needToRenderContent)
-      .toString();
+    const css = toCssClasses(
+      (this.element as PanelModel | Question).cssHeader,
+      "svc-element__header--hidden",
+      !this.needToRenderContent && "svc-element__header--lazy"
+    );
     return css;
   }
   get cssCollapsedHiddenTitle(): string {
@@ -209,7 +231,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     const question = this.creator.survey.getQuestionByName(name);
     if (!question) return null;
     return {
-      actionText: SurveyHelper.getObjectName(question, this.creator.useElementTitles),
+      actionText: this.creator.getObjectDisplayName(question, "designer-tab:carry-forward-banner", "carry-forward"),
       text: this.creator.getLocString("ed.carryForwardChoicesCopied"),
       onClick: () => { this.creator.selectElement(question); }
     };
@@ -236,6 +258,43 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
     res.text = res.messageText;
     return res;
   }
+  // Whether the choices could change when the placeholder items were last
+  // evaluated - by the question itself (it recalculates them when its choices
+  // or its container change) or on a permissions change the creator reports.
+  private optionItemsModifiable: boolean;
+  // No initializer: attachElement runs in the base constructor, before the
+  // fields of this class are initialized. Created on the first subscription,
+  // kept so that remove() gets the same function.
+  private permissionsChangedHandler: () => void;
+  private canModifyChoices(): boolean {
+    return !this.creator.readOnly && this.creator.isCanModifyProperty(this.surveyElement, "choices");
+  }
+  private setCanShowOptionItemCallback(): void {
+    const question = <QuestionSelectBase>this.surveyElement;
+    question.setCanShowOptionItemCallback((item: ItemValue): boolean => {
+      // Placeholder items exist to add them: none while choices cannot change.
+      this.optionItemsModifiable = this.canModifyChoices();
+      if (!this.optionItemsModifiable) return false;
+      if (item !== question.newItem) return true;
+      return this.creator.maxChoices < 1 || question.choices.length < this.creator.maxChoices;
+    });
+  }
+  private updateOptionItems(): void {
+    // A newer adorner of the same element owns its callback.
+    const question: any = this.surveyElement;
+    if (!question || question.isDisposed || SurveyElementAdornerBase.GetAdorner(question) !== this) return;
+    const canModify = this.canModifyChoices();
+    if (canModify === this.optionItemsModifiable) return;
+    this.optionItemsModifiable = canModify;
+    // Setting the callback recalculates the visible choices.
+    this.setCanShowOptionItemCallback();
+  }
+  public detachFromUI(): void {
+    // detachElement is skipped for an element that is disposed or adorned by
+    // a newer adorner by now.
+    this.creator.onPermissionsChanged.remove(this.permissionsChangedHandler);
+    super.detachFromUI();
+  }
   protected detachElement(surveyElement: SurveyElement): void {
     if (surveyElement) {
       if (this.surveyElement instanceof QuestionHtmlModel) {
@@ -248,6 +307,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       surveyElement.unRegisterFunctionOnPropertiesValueChanged(["inputType", "rateType"], "inputTypeAdorner");
       if (!!surveyElement["setCanShowOptionItemCallback"]) {
         (<any>surveyElement).setCanShowOptionItemCallback(undefined);
+        this.creator.onPermissionsChanged.remove(this.permissionsChangedHandler);
       }
       delete (<any>surveyElement.locDescription).placeholder;
     }
@@ -261,15 +321,12 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
         surveyElement.isQuestion &&
         !!surveyElement["setCanShowOptionItemCallback"]
       ) {
-        (<any>surveyElement).setCanShowOptionItemCallback(
-          (item: ItemValue): boolean => {
-            if (this.creator.readOnly) return false;
-            if (item !== (<QuestionSelectBase>this.surveyElement).newItem) return true;
-            return (
-              this.creator.maxChoices < 1 || surveyElement["choices"].length < this.creator.maxChoices
-            );
-          }
-        );
+        this.optionItemsModifiable = this.canModifyChoices();
+        this.setCanShowOptionItemCallback();
+        if (!this.permissionsChangedHandler) {
+          this.permissionsChangedHandler = () => this.updateOptionItems();
+        }
+        this.creator.onPermissionsChanged.add(this.permissionsChangedHandler);
       }
       if (this.surveyElement instanceof QuestionHtmlModel) {
         surveyElement.registerFunctionOnPropertyValueChanged("html", (newValue: any) => {
@@ -307,19 +364,14 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
   }
   protected createActionContainer(): SurveyElementActionContainer {
     const actionContainer = super.createActionContainer();
+
     const defaultCssClasses = {
-      root: "svc-survey-element-toolbar sv-action-bar",
-      item: "svc-survey-element-toolbar__item",
-      itemWithTitle: "svc-survey-element-toolbar__item--with-text",
-      itemAsIcon: "svc-survey-element-toolbar__item--icon",
-      itemActive: "svc-survey-element-toolbar__item--active",
-      itemPressed: "svc-survey-element-toolbar__item--pressed",
-      itemIcon: "svc-survey-element-toolbar-item__icon",
-      itemTitle: "svc-survey-element-toolbar-item__title",
-      itemTitleWithIcon: "svc-survey-element-toolbar-item__title--with-icon",
+      ...defaultActionBarCss,
+      root: "svc-survey-element-toolbar " + defaultActionBarCss.root,
     };
 
     actionContainer.sizeMode = "small";
+    actionContainer.setActionsAppearance({ style: "brand", mode: "tertiary-muted", size: "x-small" });
     actionContainer.cssClasses = defaultCssClasses;
     (<SurveyElementActionContainer>actionContainer).dotsItem.css += " svc-survey-element-toolbar__dots-item";
     return actionContainer;
@@ -518,6 +570,7 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
 
   private static jsonsAreCompatible(element: SurveyElement, json: any): boolean {
     let question = element;
+    let jsonElement: SurveyElement;
     const keys = Object.keys(json);
     for (let i = 0; i < keys.length; i++) {
       const p = keys[i];
@@ -526,9 +579,29 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       if (propertyValue === undefined) {
         propertyValue = p === "type" ? question.getType() : question.getDefaultPropertyValue(p);
       }
-      if (!Helpers.isTwoValueEquals(json[p], propertyValue)) return false;
+      let jsonValue = json[p];
+      // Choices, rows, columns, etc. are stored as ItemValue/MatrixColumn objects while the json holds
+      // plain objects or strings, so compare both values serialized the same way.
+      if (Helpers.isValueObject(propertyValue)) {
+        if (!jsonElement) {
+          jsonElement = Serializer.createClass(question.getType());
+          jsonElement?.fromJSON(json);
+        }
+        if (jsonElement) {
+          propertyValue = QuestionAdornerViewModel.getPropertyJsonValue(question, p);
+          jsonValue = QuestionAdornerViewModel.getPropertyJsonValue(jsonElement, p);
+        }
+      }
+      if (!Helpers.isTwoValueEquals(jsonValue, propertyValue)) return false;
     }
     return true;
+  }
+  private static getPropertyJsonValue(element: SurveyElement, name: string): any {
+    const prop = Serializer.findProperty(element.getType(), name);
+    if (!prop) return element.getPropertyValue(name);
+    const res = {};
+    new JsonObject().valueToJson(element, res, prop);
+    return res[name];
   }
   private jsonIsCorresponded(json: any) {
     return QuestionAdornerViewModel.jsonsAreCompatible(this.element, json);
@@ -557,87 +630,124 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       element.closest(".sd-element__header") && !element.closest(".svc-string-editor");
   }
 
+  // Finds the toolbox item, subitem list and subitem that match the element, without creating actions.
+  // The order rules are those the lists have always used: the first item of the element type matches
+  // by type, later ones by json too; a later match keeps the earlier subitem and subitem list unless it
+  // has its own; with subitems shown, the last matching subitem wins and an item that needs a default
+  // subitem selects it (the item itself) when none of its subitems matches.
+  private findConvertToSelection(availableItems: Array<QuestionToolboxItem>): IConvertToSelection {
+    QuestionAdornerViewModel.checkForNeedDefaultSubitems(availableItems);
+    const showSubitems = this.creator.toolbox.showSubitems;
+    const res: IConvertToSelection = {};
+    availableItems.forEach((item: QuestionToolboxItem) => {
+      if (this.toolboxItemIsCorresponded(item, !!res.item)) {
+        res.item = item;
+        if (item.items) {
+          res.subitemsOwner = item;
+          res.subitemsWithDefault = false;
+        }
+      }
+      if (item.items?.length > 0 && showSubitems) {
+        let subitem: QuestionToolboxItem = undefined;
+        item.items.forEach(sub => {
+          if (this.toolboxItemIsCorresponded(sub, !!res.item)) subitem = sub;
+        });
+        const isDefaultSubitem = !subitem && !!item.needDefaultSubitem && res.item === item;
+        if (isDefaultSubitem) subitem = item;
+        if (subitem) {
+          res.item = item;
+          res.subitem = subitem;
+          res.isDefaultSubitem = isDefaultSubitem;
+          res.subitemsOwner = item;
+          res.subitemsWithDefault = !!item.needDefaultSubitem;
+        }
+      }
+    });
+    return res;
+  }
+  private getConvertInputTypeTitle(selection: IConvertToSelection, propName: string, propValue: any): string {
+    return selection.subitem?.title || editorLocalization.getPropertyValueInEditor(propName, propValue) || "SUBTYPE";
+  }
+
   protected updateQuestionTypeOrSubtypeListModel(listModel: ListModel, subtypeOnly: boolean) {
     const availableItems = this.getConvertToTypes();
-    QuestionAdornerViewModel.checkForNeedDefaultSubitems(availableItems);
+    const selection = this.findConvertToSelection(availableItems);
     const defaultJsons = this.buildDefaultJsonMap(availableItems);
-    const newItems: Array<IAction> = [];
-    let lastItem: QuestionToolboxItem;
-    let selectedAction: IAction;
-    let selectedSubaction: IAction = undefined;
-    let selectedSubactions = undefined;
 
     const toolboxItemToAction = (item, needSeparator = false) => {
       return this.creator.createIActionBarItemByClass(item, needSeparator, (questionType, json) => { this.convertQuestion(questionType, json, defaultJsons); });
     };
+    const createDefaultSubaction = (item: QuestionToolboxItem) => {
+      const defaultSubaction = toolboxItemToAction(item);
+      defaultSubaction.id = item.name + "-default";
+      defaultSubaction.iconName = undefined;
+      defaultSubaction.markerIconName = undefined;
+      defaultSubaction.items = [];
+      defaultSubaction.component = undefined;
+      return defaultSubaction;
+    };
+    // A matched subitem is selected as the toolbox item itself, the default one as its action.
+    const getSelectedSubaction = (defaultSubaction?: IAction): IAction => {
+      if (!selection.isDefaultSubitem) return selection.subitem;
+      return defaultSubaction || createDefaultSubaction(selection.subitem);
+    };
 
+    if (subtypeOnly) {
+      const owner = selection.subitemsOwner;
+      if (!owner) return;
+      const subactions: Array<IAction> = owner.items.map(subitem => toolboxItemToAction(subitem));
+      let defaultSubaction: IAction = undefined;
+      if (selection.subitemsWithDefault) {
+        defaultSubaction = createDefaultSubaction(owner);
+        subactions.unshift(defaultSubaction);
+      }
+      listModel.setItems(subactions);
+      listModel.selectedItem = getSelectedSubaction(selection.subitem === owner ? defaultSubaction : undefined);
+      return true;
+    }
+
+    const newItems: Array<IAction> = [];
+    let lastItem: QuestionToolboxItem;
+    let selectedAction: IAction;
+    let selectedSubaction: IAction;
     availableItems.forEach((item: QuestionToolboxItem) => {
       const needSeparator = lastItem && item.category != lastItem.category;
       const action = toolboxItemToAction(item, needSeparator);
-      if (this.toolboxItemIsCorresponded(item, !!selectedAction)) {
-        selectedAction = action;
-        if (item.items) {
-          selectedSubactions = item.items.map(subitem => toolboxItemToAction(subitem));
-        }
-      }
+      if (item === selection.item) selectedAction = action;
       if (item.items?.length > 0 && this.creator.toolbox.showSubitems) {
-        const subactions = [];
-        let selectedSubactionLocal: IAction = undefined;
-        item.items.forEach(subitem => {
-          const subaction = toolboxItemToAction(subitem,);
-          if (this.toolboxItemIsCorresponded(subitem, !!selectedAction)) selectedSubactionLocal = subitem;
-          subactions.push(subaction);
-        });
-        if (item.needDefaultSubitem && subactions.length > 0) {
-          const defaultSubaction = toolboxItemToAction(item);
-          defaultSubaction.id = action.id + "-default";
-          defaultSubaction.iconName = undefined;
-          defaultSubaction.markerIconName = undefined;
-          defaultSubaction.items = [];
-          defaultSubaction.component = undefined;
+        const subactions = item.items.map(subitem => toolboxItemToAction(subitem));
+        let defaultSubaction: IAction = undefined;
+        if (item.needDefaultSubitem) {
+          defaultSubaction = createDefaultSubaction(item);
           subactions.unshift(defaultSubaction);
-          if (selectedAction == action && !selectedSubactionLocal) selectedSubactionLocal = defaultSubaction;
         }
-        action.setSubItems({ items: subactions, cssClasses: listComponentCss });
-        if (selectedSubactionLocal) {
-          selectedAction = action;
-          selectedSubaction = selectedSubactionLocal;
-          selectedSubactions = subactions;
-        }
+        action.setSubItems({ items: subactions });
+        if (item === selection.subitem && selection.isDefaultSubitem) selectedSubaction = defaultSubaction;
       }
       lastItem = item;
       newItems.push(action);
     });
-
-    if (subtypeOnly) {
-      if (selectedSubactions) {
-        listModel.setItems(selectedSubactions);
-        listModel.selectedItem = selectedSubaction;
-        return !!selectedSubactions;
-      }
-    } else {
-      const _listModel = selectedAction?.popupModel?.contentComponentData.model;
-      if (_listModel) _listModel.selectedItem = selectedSubaction;
-      listModel.setItems(newItems);
-      listModel.selectedItem = selectedAction;
-    }
+    if (selection.subitem && !selection.isDefaultSubitem) selectedSubaction = getSelectedSubaction();
+    const _listModel = selectedAction?.popupModel?.contentComponentData.model;
+    if (_listModel) _listModel.selectedItem = selectedSubaction;
+    listModel.setItems(newItems);
+    listModel.selectedItem = selectedAction;
   }
 
   private createConvertInputType() {
     if (!this.surveyElement || this.surveyElement.isPanel) {
       return null;
     }
-    const listModel = new ListModel({
-      items: [],
-      cssClasses: listComponentCss,
-    });
-    this.updateQuestionTypeOrSubtypeListModel(listModel, true);
+    // The list is built when the popup opens; here only whether the action exists and its title.
+    const selection = this.findConvertToSelection(this.getConvertToTypes());
+    const owner = selection.subitemsOwner;
+    const subitemsCount = !owner ? 0 : owner.items.length + (selection.subitemsWithDefault ? 1 : 0);
     const propName = QuestionToolbox.getSubTypePropertyName(this.surveyElement.getType());
-    if (listModel.actions.length === 0 || (!listModel.selectedItem && !propName)) return null;
+    if (subitemsCount === 0 || (!selection.subitem && !propName)) return null;
     const actionData: IAction = {
       id: "convertInputType",
       visibleIndex: 1,
-      title: listModel.selectedItem?.title || editorLocalization.getPropertyValueInEditor(propName, this.surveyElement.getPropertyValue(propName)) || "SUBTYPE",
+      title: this.getConvertInputTypeTitle(selection, propName, this.surveyElement.getPropertyValue(propName)),
       disableShrink: true,
       iconName: "icon-chevron_16x16"
     };
@@ -652,9 +762,14 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       [propName],
       (newValue) => {
         const popup = newAction.popupModel;
-        const list = popup.contentComponentData.model;
-        this.updateQuestionTypeOrSubtypeListModel(list, true);
-        newAction.title = list.selectedItem?.title || editorLocalization.getPropertyValueInEditor(propName, newValue) || "SUBTYPE";
+        if (popup.isVisible) {
+          const list = popup.contentComponentData.model;
+          this.updateQuestionTypeOrSubtypeListModel(list, true);
+          newAction.title = list.selectedItem?.title || editorLocalization.getPropertyValueInEditor(propName, newValue) || "SUBTYPE";
+        } else {
+          // A closed popup rebuilds its list when it opens.
+          newAction.title = this.getConvertInputTypeTitle(this.findConvertToSelection(this.getConvertToTypes()), propName, newValue);
+        }
       },
       "inputTypeAdorner"
     );
@@ -681,7 +796,6 @@ export class QuestionAdornerViewModel extends SurveyElementAdornerBase {
       allowSelection: true,
       horizontalPosition: "center",
       cssClass: "svc-creator-popup",
-      cssClasses: listComponentCss,
     }, this.creator);
     newAction.popupModel.onVisibilityChanged.add((_: PopupModel, opt: { model: PopupModel, isVisible: boolean }) => {
       if (opt.isVisible) {

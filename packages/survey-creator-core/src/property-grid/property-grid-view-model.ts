@@ -1,4 +1,4 @@
-import { Base, SurveyModel, property, PopupModel, Action, CssClassBuilder, getActionDropdownButtonTarget } from "survey-core";
+import { Base, SurveyModel, property, PopupModel, Action, toCssClasses, getActionDropdownButtonTarget } from "survey-core";
 import { PropertyGridModel } from "./index";
 import { SelectionHistory } from "../selection-history";
 import { SurveyHelper } from "../survey-helper";
@@ -7,12 +7,11 @@ import { SurveyCreatorModel } from "../creator-base";
 import { settings } from "../creator-settings";
 import { getLocString } from "../editorLocalization";
 import { SearchManagerPropertyGrid } from "./search-manager";
-import { MenuButton } from "../utils/actions";
 
 export class PropertyGridViewModel extends Base {
   public nextSelectionAction: Action;
   public prevSelectionAction: Action;
-  public objectSelectionAction: MenuButton;
+  public objectSelectionAction: Action;
   public searchManager = new SearchManagerPropertyGrid();
   public onNewSurveyCreatedCallback: (survey: SurveyModel) => void;
   private selectorPopupModel: PopupModel;
@@ -61,10 +60,11 @@ export class PropertyGridViewModel extends Base {
     this.propertyGridModel.obj = obj;
   }
   public get rootCss(): string {
-    return new CssClassBuilder()
-      .append("spg-container")
-      .append("spg-container_search", this.searchEnabled)
-      .toString();
+    return toCssClasses(
+      "spg-container",
+      this.searchEnabled && "spg-container_search",
+      this.creator.showOneCategoryInPropertyGrid && "spg-container--multi-page"
+    );
   }
 
   protected onPropertyValueChanged(name: string, oldValue: any, newValue: any) {
@@ -117,8 +117,7 @@ export class PropertyGridViewModel extends Base {
   private getTitle(): string {
     var obj = this.getSelectedObj();
     if (!obj) return "";
-    var displayName = SurveyHelper.getObjectName(obj, this.propertyGridModel.options.useElementTitles);
-    return this.propertyGridModel.options.getObjectDisplayName(obj, "property-grid-header:selected-element", "property-grid-title", displayName);
+    return this.propertyGridModel.options.getObjectDisplayName(obj, "property-grid-header:selected-element", "property-grid-title");
   }
   private getSelectedObj(): any {
     return this.propertyGridModel.obj;
@@ -164,6 +163,7 @@ export class PropertyGridViewModel extends Base {
       "svc-object-selector",
       { model: selectorModel },
       {
+        showPointer: false,
         verticalPosition: "bottom",
         horizontalPosition: "center",
         cssClass: "svc-creator-popup",
@@ -174,18 +174,17 @@ export class PropertyGridViewModel extends Base {
     this.selectorPopupModel.getTargetCallback = getActionDropdownButtonTarget;
     this.selectorPopupModel.registerPropertyChangedHandlers(["isVisible"], () => {
       if (!this.selectorPopupModel.isVisible) {
-        this.objectSelectionAction.pressed = false;
+        this.objectSelectionAction.popupActive = false;
       } else {
-        this.objectSelectionAction.pressed = true;
+        this.objectSelectionAction.popupActive = true;
       }
     });
-    this.objectSelectionAction = new MenuButton({
+    this.objectSelectionAction = new Action({
       id: "svd-grid-object-selector",
       title: this.selectedElementName,
       css: "sv-action--object-selector",
       component: "sv-action-bar-item-dropdown",
       disableHide: true,
-      pressed: false,
       action: () => {
         selectorModel.show(
           this.selectionController.creator.survey,
@@ -200,7 +199,6 @@ export class PropertyGridViewModel extends Base {
       },
       popupModel: this.selectorPopupModel
     });
-    this.objectSelectionAction.contentType = "text-description-vertical";
   }
 
   dispose() {

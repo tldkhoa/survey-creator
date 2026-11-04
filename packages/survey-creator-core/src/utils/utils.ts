@@ -1,7 +1,73 @@
-import { DomWindowHelper } from "survey-core";
+import { createBoxShadow, DomDocumentHelper, DomWindowHelper, parseBoxShadow } from "survey-core";
+import { getRGBaColor } from "./color-utils";
 
 export function roundTo2Decimals(number: number): number {
   return Math.round(number * 100) / 100;
+}
+
+/**
+ * Applies CSS variables on a temporary `.sd-theme-root` element and replaces them with computed values
+ * (resolves `calc()`, normalizes border-effect box-shadows, and converts color variables to RGBA strings).
+ */
+export function calculateThemeVariables(
+  cssVariables: { [key: string]: string } | undefined | null,
+  additionalCssVariables: string[] = [],
+  rootElement?: HTMLElement
+): { [key: string]: string } | undefined | null {
+  if (cssVariables == null) {
+    return cssVariables as undefined | null;
+  }
+  let themeCopyCssVariables = JSON.parse(JSON.stringify(cssVariables)) as { [key: string]: string };
+
+  const body = rootElement || DomDocumentHelper.getBody();
+  const window = DomWindowHelper.getWindow();
+  if (themeCopyCssVariables && !!window && !!body) {
+    const div = DomDocumentHelper.createElement("div");
+    for (const key of Object.keys(themeCopyCssVariables)) {
+      div.style.setProperty(key, themeCopyCssVariables[key] as string);
+    }
+    div.classList.add("sd-theme-root");
+    body.appendChild(div);
+
+    const computed = window.getComputedStyle(div);
+
+    const newCssVariables: { [key: string]: string } = {};
+    const calcProxySizeProperty = "width";
+    const calcProxyBoxShadowProperty = "box-shadow";
+    // Source variables stay on the element so var() chains resolve. A non-empty
+    // additional list is the only set read back; otherwise every applied variable is resolved.
+    const keysToResolve = additionalCssVariables.length > 0
+      ? additionalCssVariables
+      : Object.keys(themeCopyCssVariables);
+    for (const key of keysToResolve) {
+      const sourceValue = themeCopyCssVariables[key];
+      let value = computed.getPropertyValue(key);
+      if (typeof value === "string" && value.trim() === "") {
+        if (sourceValue !== undefined) {
+          newCssVariables[key] = sourceValue;
+        }
+        continue;
+      }
+      if (typeof value === "string" && value.indexOf("calc(") === 0) {
+        div.style.setProperty(calcProxySizeProperty, value);
+        value = computed.getPropertyValue(calcProxySizeProperty);
+        div.style.removeProperty(calcProxySizeProperty);
+      }
+      if (key.indexOf("-border-effect-") !== -1) {
+        div.style.setProperty(calcProxyBoxShadowProperty, value);
+        value = createBoxShadow(parseBoxShadow(computed.getPropertyValue(calcProxyBoxShadowProperty)));
+        div.style.removeProperty(calcProxyBoxShadowProperty);
+      }
+      if (key.indexOf("-color-") !== -1 && value !== "transparent") {
+        value = getRGBaColor(value);
+      }
+      newCssVariables[key] = value;
+    }
+    themeCopyCssVariables = newCssVariables;
+
+    body.removeChild(div);
+  }
+  return themeCopyCssVariables;
 }
 
 const endLineRegExp = new RegExp("(\\r\\n|\\n|\\r)", "gm");
@@ -53,7 +119,7 @@ export function getAcceptedTypesByContentMode(contentMode: string) {
   }
 }
 
-export function trimEmptyFields(object: { [index: string]: string }): void {
+export function trimEmptyFields(object: { [index: string]: any | undefined | null }): void {
   Object.keys(object).forEach(key => {
     if (object[key] === undefined || object[key] === null) {
       delete object[key];
@@ -76,8 +142,9 @@ export function assign(...inputs: Array<any>) {
   }
 }
 
-export function getOS(): "Mac OS" | "iOS" | "Windows" | "Android" | "Linux" {
+export function getOS(): "Mac OS" | "iOS" | "Windows" | "Android" | "Linux" | null {
   const window = DomWindowHelper.getWindow();
+  if (!window) return null;
   const userAgent = window.navigator.userAgent,
     platform = (window.navigator as any)?.userAgentData?.platform || window.navigator.platform,
     macosPlatforms = ["macOS", "Macintosh", "MacIntel", "MacPPC", "Mac68K"],

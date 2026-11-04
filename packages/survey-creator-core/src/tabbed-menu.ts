@@ -1,7 +1,6 @@
-import { Action, AdaptiveActionContainer, CssClassBuilder, IAction, property, UpdateResponsivenessMode } from "survey-core";
+import { Action, AdaptiveActionContainer, toCssClasses, IAction, property, UpdateResponsivenessMode } from "survey-core";
 import { CreatorBase } from "./creator-base";
 import { ICreatorPlugin } from "./creator-settings";
-import { listComponentCss } from "./components/list-theme";
 
 export interface ITabbedMenuItem extends IAction {
   componentContent: string;
@@ -28,20 +27,18 @@ export class TabbedMenuItem extends Action implements ITabbedMenuItem {
   componentContent: string;
   renderTab?: () => any;
   getRootCss(): string {
-    return new CssClassBuilder()
-      .append("svc-tabbed-menu-item")
-      .append("svc-tabbed-menu-item--selected", this.active)
-      .append("svc-tabbed-menu-item--disabled", this.enabled !== undefined && !this.enabled)
-      .append("svc-tabbed-menu-item--icon", this.hasIcon)
-      .toString();
+    return toCssClasses(
+      "svc-tabbed-menu-item",
+      this.active && "svc-tabbed-menu-item--selected",
+      this.enabled !== undefined && !this.enabled && "svc-tabbed-menu-item--disabled",
+      this.hasIcon && "svc-tabbed-menu-item--icon"
+    );
   }
   getTitleCss(): string {
-    return new CssClassBuilder()
-      .append("svc-tabbed-menu-item__text")
-      .toString();
+    return toCssClasses("svc-tabbed-menu-item__text");
   }
   getIconCss(): string {
-    return new CssClassBuilder().append("svc-tabbed-menu-item__icon").toString();
+    return toCssClasses("svc-tabbed-menu-item__icon");
   }
   public get canShrink() {
     return !!this.hasIcon;
@@ -67,12 +64,14 @@ export class TabbedMenuContainer extends AdaptiveActionContainer<TabbedMenuItem>
   private currentMode: TabbedMenuMode = TabbedMenuMode.Titles;
   constructor(private creator: CreatorBase) {
     super();
+    this.cssClasses = {
+      containerItemHidden: "svc-tabbed-menu-item-container--hidden",
+    };
     this.dotsItem.popupModel.horizontalPosition = "center";
     this.dotsItem.popupModel.cssClass += " svc-tabbed-menu-item__popup svc-creator-popup";
     this.dotsItem.css += " svc-tabbed-menu-dots";
     this.dotsItem.innerCss += " svc-tabbed-menu-dots__item";
     this.dotsItem.iconSize = "auto";
-    this.hiddenItemsListModel.cssClasses = listComponentCss;
     this.minVisibleItemsCount = 1;
   }
   public addTab(name: string,

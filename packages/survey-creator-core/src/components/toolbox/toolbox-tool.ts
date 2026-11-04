@@ -1,4 +1,4 @@
-import { Base, DragOrClickHelper, ActionContainer, ListModel, PopupModel, CssClassBuilder } from "survey-core";
+import { Base, DragOrClickHelper, ActionContainer, ListModel, PopupModel, toCssClasses } from "survey-core";
 import { IQuestionToolboxItem, QuestionToolbox, QuestionToolboxItem } from "../../toolbox";
 import { SurveyCreatorModel } from "../../creator-base";
 import { DragDropSurveyElements } from "../../dragdrop-survey-elements";
@@ -16,10 +16,8 @@ export class ToolboxToolViewModel extends Base {
     if (!this.isDotsItem()) {
       const popup = item.popupModel as PopupModel;
       if (!!popup) {
-        const className = new CssClassBuilder()
-          .append(popup.cssClass)
-          .append("svc-toolbox-subtypes")
-          .toString();
+        const currentClasses = (popup.cssClass || "").split(" ");
+        const className = toCssClasses(popup.cssClass, currentClasses.indexOf("svc-toolbox-subtypes") < 0 && "svc-toolbox-subtypes");
 
         popup.cssClass = className;
         popup.isFocusedContainer = false;
@@ -71,14 +69,14 @@ export class ToolboxToolViewModel extends Base {
     this.dragOrClickHelper.onPointerDown(pointerDownEvent);
 
     this.toolboxItem.isPressed = true;
-    DomDocumentHelper.getDocument().addEventListener("pointerup", this.onPointerUp);
+    DomDocumentHelper.addEventListener("pointerup", this.onPointerUp);
     this.creator?.onDragDropItemStart();
   }
 
   private onPointerUp = (pointerUpEvent) => {
     this.hidePopup();
     this.toolboxItem.isPressed = false;
-    DomDocumentHelper.getDocument().removeEventListener("pointerup", this.onPointerUp);
+    DomDocumentHelper.removeEventListener("pointerup", this.onPointerUp);
   };
 
   private startDragToolboxItem = (pointerDownEvent: PointerEvent) => {

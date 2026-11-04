@@ -1,6 +1,6 @@
 {
   "name": "survey-creator-vue",
-  "version": "2.5.37",
+  "version": "3.2.4",
   "scripts": {
     "dev": "vite",
     "preview": "vite preview",

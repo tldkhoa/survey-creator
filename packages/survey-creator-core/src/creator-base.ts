@@ -5,12 +5,21 @@ import {
   EventBase, hasLicense, slk, glc, settings as SurveySettings, Event, Helpers as SurveyHelpers, MatrixDropdownColumn, JsonObject,
   ISurveyElement, PanelModelBase, surveyLocalization, QuestionMatrixDropdownModelBase, ITheme, Helpers,
   chooseFiles, createDropdownActionModel,
-  CssClassBuilder,
+  toCssClasses,
   SvgRegistry,
   addIconsToThemeSet,
   SvgThemeSets,
   QuestionPanelDynamicModel,
-  ChoiceItem
+  ChoiceItem,
+  patchLegacyCSSVariables,
+  ensureBaseThemeStyles,
+  createBoxShadowResetVariables,
+  IConfirmDialogOptions,
+  ISurveyVariablePresets,
+  SurveyVariablePresets,
+  isAnimationEnabled,
+  isReducedMotionPreferred,
+  subscribeReducedMotionChange
 } from "survey-core";
 import { ICreatorPlugin, ISurveyCreatorOptions, settings, ICollectionItemAllowOperations, ITabOptions } from "./creator-settings";
 import { editorLocalization, setupLocale, applyCreatorUiLocaleToPopup } from "./editorLocalization";
@@ -55,7 +64,8 @@ import {
   PageGetFooterActionsEvent, SurveyInstanceCreatedEvent, DesignerSurveyCreatedEvent, PreviewSurveyCreatedEvent, NotifyEvent, ElementFocusingEvent,
   ElementFocusedEvent, OpenFileChooserEvent, UploadFileEvent, TranslationStringVisibilityEvent, TranslationImportItemEvent,
   TranslationImportedEvent, TranslationExportItemEvent, MachineTranslateEvent, TranslationItemChangingEvent, DragDropAllowEvent,
-  CreateCustomMessagePanelEvent, ActiveTabChangingEvent, ActiveTabChangedEvent, BeforeUndoEvent, BeforeRedoEvent,
+  ExpressionAssistantRequestEvent,
+  CreateCustomMessagePanelEvent, ActiveTabChangingEvent, ActiveTabChangedEvent, BeforeUndoEvent, BeforeRedoEvent, LintSurveyEvent,
   PageAddingEvent, DragStartEndEvent,
   ElementGetExpandCollapseStateEvent,
   ElementGetExpandCollapseStateEventReason,
@@ -72,24 +82,24 @@ import {
   CreatorThemeSelectedEvent,
   AllowInplaceEditEvent,
   AllowAddElementEvent,
-  CollectionItemDeletingEvent
+  CollectionItemDeletingEvent,
+  VariablePresetsChangedEvent,
+  VariablePresetEditingEvent
 } from "./creator-events-api";
 import { ExpandCollapseManager } from "./expand-collapse-manager";
-import designTabSurveyThemeJSON from "./designTabSurveyThemeJSON";
 import { ICreatorTheme } from "./creator-theme/creator-themes";
 import { SurveyElementAdornerBase } from "./components/survey-element-adorner-base";
 import { TabbedMenuContainer, TabbedMenuItem } from "./tabbed-menu";
 import { doMachineStringsTranslation } from "./utils/creator-locstrings";
 
 import { iconsV1, iconsV2 } from "./svgbundle";
-import { listComponentCss } from "./components/list-theme";
 
 import "./components/creator.scss";
 import "./components/string-editor.scss";
 import "./creator-theme/creator.scss";
-import { DomDocumentHelper } from "survey-core";
+import { DomDocumentHelper, initTooltips } from "survey-core";
 import { TabJsonEditorBasePlugin } from "./components/tabs/json-editor-plugin";
-import DefaultLight from "./themes/default-light";
+import { DefaultLight } from "survey-core/themes";
 import { legacyCssVariables } from "./themes/legacy-vars";
 
 addIconsToThemeSet("v1", iconsV1);
@@ -103,27 +113,8 @@ export interface IKeyboardShortcut {
   macOsHotkey?: { shiftKey?: boolean, keyCode: number };
   execute: (context: any) => void;
 }
-//Obsolete
-export class CreatorAction extends Action {
-}
 
-export class FooterToolbarActionContainer extends ActionContainer {
-  protected getDefaultCssClasses() {
-    const defaultCss = super.getDefaultCssClasses();
-    return {
-      root: defaultCss.root + " svc-toolbar sv-action-bar sv-action-bar--default-size-mode",
-      item: defaultCss.item + " svc-toolbar__item",
-      itemWithTitle: defaultCss.itemWithTitle + " svc-toolbar__item--with-text",
-      itemAsIcon: defaultCss.itemAsIcon + " svc-toolbar__item--icon",
-      itemActive: defaultCss.itemActive + " svc-toolbar__item--active",
-      itemPressed: defaultCss.itemPressed + " svc-toolbar__item--pressed",
-      itemIcon: defaultCss.itemIcon + " svc-toolbar-item__icon",
-      itemTitle: defaultCss.itemTitle + " svc-toolbar-item__title",
-      itemTitleWithIcon: defaultCss.itemTitleWithIcon + " svc-toolbar-item__title--with-icon",
-    };
-  }
-}
-export class ToolbarActionContainer extends FooterToolbarActionContainer {
+export class ToolbarActionContainer extends ActionContainer {
   constructor(private creator: SurveyCreatorModel) {
     super();
   }
@@ -202,6 +193,7 @@ export class SurveyCreatorModel extends Base
    * [View Demo](https://surveyjs.io/survey-creator/examples/dynamic-ui-customization/ (linkStyle))
    */
   @property({ defaultValue: true }) showCreatorThemeSettings: boolean;
+  @property() activePresetName: string;
   /**
    * Specifies whether the "Zoom In", "Zoom Out", and "Zoom to 100%" buttons are available.
    *
@@ -220,6 +212,21 @@ export class SurveyCreatorModel extends Base
    * @see clearTranslationsOnSourceTextChange
    */
   @property({ defaultValue: false }) showTranslationTab: boolean;
+  // Specifies how the Translation tab edits translations:
+  // "multipleLanguages" - a grid of translatable strings with a column per selected language,
+  // "sideBySide" - two design-mode instances of the edited survey rendered side by side:
+  // a read-only source language on the left and an inline-editable target language on the right.
+  public translationMode: "multipleLanguages" | "sideBySide" = "multipleLanguages";
+  // How the side-by-side Translation tab renders its editing surface; applies only if
+  // translationMode is "sideBySide": "form" - two design-mode survey instances side by side,
+  // "grid" - a translation grid with a source and a target locale column. Users can
+  // switch the view with a button group in the Translation property grid, which updates this property.
+  public translationSideBySideView: "form" | "grid" = "form";
+  // How the two panes of the form view are arranged; applies only if translationMode is
+  // "sideBySide" and translationSideBySideView is "form":
+  // "horizontal" - the source pane left of the target pane, "vertical" - the source pane
+  // above the target pane. Default value: "horizontal".
+  public translationFormViewOrientation: "horizontal" | "vertical" = "horizontal";
   /**
    * Specifies whether to display the [Logic](https://surveyjs.io/survey-creator/documentation/end-user-guide/user-interface#logic-tab) tab.
    *
@@ -241,6 +248,7 @@ export class SurveyCreatorModel extends Base
   @property({ defaultValue: false }) inplaceEditChoiceValues: boolean;
   /**
    * @deprecated Use the [`inplaceEditChoiceValues`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#inplaceEditChoiceValues) property instead.
+   * @hidden
    */
   get inplaceEditForValues() {
     return this.inplaceEditChoiceValues;
@@ -327,6 +335,7 @@ export class SurveyCreatorModel extends Base
   }
   /**
    * @deprecated Use the [`showSurveyHeader`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#showSurveyHeader) property instead.
+   * @hidden
    */
   get showSurveyTitle(): boolean {
     return this.allowEditSurveyTitle;
@@ -373,6 +382,7 @@ export class SurveyCreatorModel extends Base
   @property({ defaultValue: false }) autoSaveEnabled: boolean;
   /**
    * @deprecated Use the [`autoSaveEnabled`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#autoSaveEnabled) property instead.
+   * @hidden
    */
   get isAutoSave() {
     return this.autoSaveEnabled;
@@ -426,6 +436,9 @@ export class SurveyCreatorModel extends Base
    * @since 2.5.7
    */
   public expressionsValidateSemantics: boolean = true;
+  // How many times the expression assistant asks the AI to correct a result the check reports errors
+  // for, before it shows the result with Accept disabled.
+  public expressionAssistantFixAttempts: number = 1;
   @property({ defaultValue: "" }) _currentAddQuestionType: string;
   /**
    * Specifies whether the "Add Question" button remembers the type of the most recently added question and uses it for subsequent questions.
@@ -514,6 +527,7 @@ export class SurveyCreatorModel extends Base
     return this.pageEditModeValue;
   }
   public set pageEditMode(val: "standard" | "single" | "bypage") {
+    const oldValue = this.pageEditModeValue;
     this.pageEditModeValue = val;
     const allowModifyPages = this.pageEditModeValue !== "single";
     this.changePageModifications(allowModifyPages);
@@ -521,6 +535,9 @@ export class SurveyCreatorModel extends Base
     SurveySettings.designMode.showEmptyDescriptions = allowModifyPages;
     if (this.pageEditModeValue === "bypage") {
       this.showPageNavigator = true;
+    }
+    if (oldValue !== val) {
+      this.onPropertyChanged.fire(this, { name: "pageEditMode", oldValue: oldValue, newValue: val });
     }
   }
 
@@ -589,6 +606,7 @@ export class SurveyCreatorModel extends Base
   protected plugins: { [name: string]: ICreatorPlugin } = {};
   /**
    * @deprecated Use the [`addTab(tabOptions)`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#addTab) method instead.
+   * @hidden
    */
   public addPluginTab(
     name: string,
@@ -691,6 +709,7 @@ export class SurveyCreatorModel extends Base
   public onPropertyGetReadOnly: EventBase<SurveyCreatorModel, PropertyGetReadOnlyEvent> = this.addCreatorEvent<SurveyCreatorModel, PropertyGetReadOnlyEvent>();
   /**
    * @deprecated Use the [`onPropertyGetReadOnly`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onPropertyGetReadOnly) event instead.
+   * @hidden
    */
   public onGetPropertyReadOnly: EventBase<SurveyCreatorModel, GetPropertyReadOnlyEvent> = this.onPropertyGetReadOnly;
 
@@ -726,6 +745,7 @@ export class SurveyCreatorModel extends Base
   public onElementGetDisplayName: EventBase<SurveyCreatorModel, ElementGetDisplayNameEvent> = this.addCreatorEvent<SurveyCreatorModel, ElementGetDisplayNameEvent>();
   /**
    * @deprecated Use the [`onElementGetDisplayName`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onElementGetDisplayName) event instead.
+   * @hidden
    */
   public onGetObjectDisplayName: EventBase<SurveyCreatorModel, ElementGetDisplayNameEvent> = this.onElementGetDisplayName;
   public onHtmlToMarkdown: EventBase<SurveyCreatorModel, any> = this.addCreatorEvent<SurveyCreatorModel, any>();
@@ -788,6 +808,7 @@ export class SurveyCreatorModel extends Base
   public onElementGetActions: EventBase<SurveyCreatorModel, ElementGetActionsEvent> = this.addCreatorEvent<SurveyCreatorModel, ElementGetActionsEvent>();
   /**
    * @deprecated Use the [`onElementGetActions`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onElementGetActions) event instead.
+   * @hidden
    */
   public onDefineElementMenuItems: EventBase<SurveyCreatorModel, DefineElementMenuItemsEvent> = this.onElementGetActions;
   /**
@@ -802,10 +823,12 @@ export class SurveyCreatorModel extends Base
   public onCanShowProperty: EventBase<SurveyCreatorModel, any> = this.onPropertyShowing;
   /**
    * @deprecated Use the [`onPropertyShowing`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onPropertyShowing) event instead.
+   * @hidden
    */
   public onShowingProperty: EventBase<SurveyCreatorModel, PropertyAddingEvent> = this.onPropertyShowing;
   /**
    * @deprecated Use the [`onSurveyInstanceCreated`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onSurveyInstanceCreated) event instead.
+   * @hidden
    */
   public onPropertyGridSurveyCreated: EventBase<SurveyCreatorModel, PropertyGridSurveyCreatedEvent> = this.addCreatorEvent<SurveyCreatorModel, PropertyGridSurveyCreatedEvent>();
   /**
@@ -829,6 +852,7 @@ export class SurveyCreatorModel extends Base
   public onPropertyGridShowPopup: EventBase<SurveyCreatorModel, PropertyGridShowPopupEvent> = this.addCreatorEvent<SurveyCreatorModel, PropertyGridShowPopupEvent>();
   /**
    * @deprecated Use the [`onPropertyGridShowPopup`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onPropertyGridShowPopup) event instead.
+   * @hidden
    */
   public onPropertyGridShowModal: EventBase<SurveyCreatorModel, PropertyGridShowPopupEvent> = this.onPropertyGridShowPopup;
   public onCanDeleteItem: EventBase<SurveyCreatorModel, any> = this.addCreatorEvent<SurveyCreatorModel, any>();
@@ -868,6 +892,7 @@ export class SurveyCreatorModel extends Base
   public onMatrixColumnAdded: EventBase<SurveyCreatorModel, MatrixColumnAddedEvent> = this.addCreatorEvent<SurveyCreatorModel, MatrixColumnAddedEvent>();
   /**
    * @deprecated Use the [`onConfigureTablePropertyEditor`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onConfigureTablePropertyEditor) event instead.
+   * @hidden
    */
   public onSetPropertyEditorOptions: EventBase<SurveyCreatorModel, ConfigureTablePropertyEditorEvent> = this.addCreatorEvent<SurveyCreatorModel, ConfigureTablePropertyEditorEvent>();
   /**
@@ -886,6 +911,7 @@ export class SurveyCreatorModel extends Base
   public onPropertyDisplayCustomError: EventBase<SurveyCreatorModel, PropertyDisplayCustomErrorEvent> = this.addCreatorEvent<SurveyCreatorModel, PropertyDisplayCustomErrorEvent>();
   /**
    * @deprecated Use the [`onPropertyDisplayCustomError`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onPropertyDisplayCustomError) event instead.
+   * @hidden
    */
   public onPropertyValidationCustomError: EventBase<SurveyCreatorModel, PropertyDisplayCustomErrorEvent> = this.onPropertyDisplayCustomError;
   /**
@@ -897,6 +923,7 @@ export class SurveyCreatorModel extends Base
   public onBeforePropertyChanged: EventBase<SurveyCreatorModel, BeforePropertyChangedEvent> = this.addCreatorEvent<SurveyCreatorModel, BeforePropertyChangedEvent>();
   /**
    * @deprecated Use the [`onBeforePropertyChanged`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onBeforePropertyChanged) event instead.
+   * @hidden
    */
   public onPropertyValueChanging: EventBase<SurveyCreatorModel, PropertyValueChangingEvent> = this.onBeforePropertyChanged;
   /**
@@ -908,6 +935,7 @@ export class SurveyCreatorModel extends Base
   public onAfterPropertyChanged: EventBase<SurveyCreatorModel, AfterPropertyChangedEvent> = this.addCreatorEvent<SurveyCreatorModel, AfterPropertyChangedEvent>();
   /**
    * @deprecated Use the [`onAfterPropertyChanged`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onAfterPropertyChanged) event instead.
+   * @hidden
    */
   public onSurveyPropertyValueChanged: EventBase<SurveyCreatorModel, PropertyValueChangedEvent> = this.onAfterPropertyChanged;
   /**
@@ -917,6 +945,7 @@ export class SurveyCreatorModel extends Base
   public onConditionGetQuestionList: EventBase<SurveyCreatorModel, ConditionGetQuestionListEvent> = this.addCreatorEvent<SurveyCreatorModel, ConditionGetQuestionListEvent>();
   /**
    * @deprecated Use the [`onConditionGetQuestionList`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onConditionGetQuestionList) event instead.
+   * @hidden
    */
   public onConditionQuestionsGetList: EventBase<SurveyCreatorModel, ConditionGetQuestionListEvent> = this.onConditionGetQuestionList;
 
@@ -932,6 +961,7 @@ export class SurveyCreatorModel extends Base
   public onLogicRuleGetDisplayText: EventBase<SurveyCreatorModel, LogicRuleGetDisplayTextEvent> = this.addCreatorEvent<SurveyCreatorModel, LogicRuleGetDisplayTextEvent>();
   /**
    * @deprecated Use the [`onLogicRuleGetDisplayText`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onLogicRuleGetDisplayText) event instead.
+   * @hidden
    */
   public onLogicItemDisplayText: EventBase<SurveyCreatorModel, LogicRuleGetDisplayTextEvent> = this.onLogicRuleGetDisplayText;
   /**
@@ -976,15 +1006,18 @@ export class SurveyCreatorModel extends Base
   public onPageGetFooterActions: EventBase<SurveyCreatorModel, PageGetFooterActionsEvent> = this.addCreatorEvent<SurveyCreatorModel, PageGetFooterActionsEvent>();
   /**
    * @deprecated Use the [`onPageGetFooterActions`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onPageGetFooterActions) event instead.
+   * @hidden
    */
   public onGetPageActions: EventBase<SurveyCreatorModel, PageGetFooterActionsEvent> = this.onPageGetFooterActions;
 
   /**
    * @deprecated Use the [`onSurveyInstanceCreated`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onSurveyInstanceCreated) event instead.
+   * @hidden
    */
   public onDesignerSurveyCreated: EventBase<SurveyCreatorModel, DesignerSurveyCreatedEvent> = this.addCreatorEvent<SurveyCreatorModel, DesignerSurveyCreatedEvent>();
   /**
    * @deprecated Use the [`onSurveyInstanceCreated`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onSurveyInstanceCreated) event instead.
+   * @hidden
    */
   public onPreviewSurveyCreated: EventBase<SurveyCreatorModel, PreviewSurveyCreatedEvent> = this.addCreatorEvent<SurveyCreatorModel, PreviewSurveyCreatedEvent>();
   public onTestSurveyCreated: EventBase<SurveyCreatorModel, any> = this.onPreviewSurveyCreated;
@@ -1002,6 +1035,7 @@ export class SurveyCreatorModel extends Base
   public onElementSelecting: EventBase<SurveyCreatorModel, ElementSelectingEvent> = this.addCreatorEvent<SurveyCreatorModel, ElementSelectingEvent>();
   /**
    * @deprecated Use the [`onElementSelecting`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onElementSelecting) event instead.
+   * @hidden
    */
   public onSelectedElementChanging: EventBase<SurveyCreatorModel, ElementFocusingEvent> = this.onElementSelecting;
   /**
@@ -1012,6 +1046,7 @@ export class SurveyCreatorModel extends Base
   public onElementSelected: EventBase<SurveyCreatorModel, ElementSelectedEvent> = this.addCreatorEvent<SurveyCreatorModel, ElementSelectedEvent>();
   /**
    * @deprecated Use the [`onElementSelected`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#onElementSelected) event instead.
+   * @hidden
    */
   public onSelectedElementChanged: EventBase<SurveyCreatorModel, ElementFocusedEvent> = this.onElementSelected;
 
@@ -1112,6 +1147,41 @@ export class SurveyCreatorModel extends Base
    * @see startMachineTranslationTo
    */
   public onMachineTranslate: EventBase<SurveyCreatorModel, MachineTranslateEvent> = this.addCreatorEvent<SurveyCreatorModel, MachineTranslateEvent>();
+  /**
+   * An event that is raised when the expression assistant requests an expression to be generated, modified, corrected, or explained. Handle this event to enable the assistant in the Survey Creator UI.
+   *
+   * For information on event handler parameters, refer to descriptions within the interface.
+   *
+   * The example below uses an application endpoint that returns the AI response as `{ text: "..." }`:
+   *
+   * ```ts
+   * import { SurveyCreatorModel } from "survey-creator-core";
+   * const creatorOptions = { ... };
+   * const creator = new SurveyCreatorModel(creatorOptions);
+   *
+   * creator.onExpressionAssistantRequest.add(async (_, options) => {
+   *   try {
+   *     const response = await fetch("/api/ai", {
+   *       method: "POST",
+   *       headers: { "Content-Type": "application/json" },
+   *       signal: options.signal,
+   *       body: JSON.stringify({
+   *         system: options.systemPrompt,
+   *         messages: options.messages
+   *       })
+   *     });
+   *     if (!response.ok) throw new Error(response.statusText);
+   *     const { text } = await response.json();
+   *     options.callback({ text });
+   *   } catch (error) {
+   *     if (!options.signal.aborted) {
+   *       options.callback({ error: error.message });
+   *     }
+   *   }
+   * });
+   * ```
+   */
+  public onExpressionAssistantRequest: EventBase<SurveyCreatorModel, ExpressionAssistantRequestEvent> = this.addCreatorEvent<SurveyCreatorModel, ExpressionAssistantRequestEvent>();
 
   /**
    * An event that is raised before a string translation is changed. Use this event to override a new translation value.
@@ -1212,6 +1282,7 @@ export class SurveyCreatorModel extends Base
   public logicMaxItemsInCondition: number = -1;
   /**
    * @deprecated Use the [`logicMaxItemsInCondition`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#logicMaxItemsInCondition) property instead.
+   * @hidden
    * @since 2.0.0
    */
   public get maxLogicItemsInCondition() {
@@ -1223,6 +1294,7 @@ export class SurveyCreatorModel extends Base
 
   /**
    * @deprecated Use the [`useElementTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#useElementTitles) property instead.
+   * @hidden
    * @since 2.3.14
    */
   get showObjectTitles() {
@@ -1234,6 +1306,7 @@ export class SurveyCreatorModel extends Base
 
   /**
    * @deprecated Use the [`useElementTitles`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#useElementTitles) property instead.
+   * @hidden
    * @since 2.3.14
    */
   get showTitlesInExpressions() {
@@ -1275,6 +1348,7 @@ export class SurveyCreatorModel extends Base
   public logicAllowTextEditExpressions = true;
   /**
    * @deprecated Use the [`logicAllowTextEditExpressions`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#logicAllowTextEditExpressions) property instead.
+   * @hidden
    * @since 2.0.0
    */
   get allowEditExpressionsInTextEditor() {
@@ -1293,6 +1367,7 @@ export class SurveyCreatorModel extends Base
     settings.propertyGrid.maximumColumnsCount || settings.propertyGrid.maxColumns;
   /**
    * @deprecated Use the [`maxColumns`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#maxColumns) property instead.
+   * @hidden
    * @since 2.0.0
    */
   public get maximumColumnsCount() { return this.maxColumns; }
@@ -1307,6 +1382,7 @@ export class SurveyCreatorModel extends Base
     settings.propertyGrid.maximumChoicesCount || settings.propertyGrid.maxChoices;
   /**
    * @deprecated Use the [`maxChoices`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#maxChoices) property instead.
+   * @hidden
    * @since 2.0.0
    */
   public get maximumChoicesCount() { return this.maxChoices; }
@@ -1322,6 +1398,7 @@ export class SurveyCreatorModel extends Base
     settings.propertyGrid.minimumChoicesCount || settings.propertyGrid.minChoices;
   /**
    * @deprecated Use the [`minChoices`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#minChoices) property instead.
+   * @hidden
    * @since 2.0.0
    */
   public get minimumChoicesCount() { return this.minChoices; }
@@ -1335,6 +1412,7 @@ export class SurveyCreatorModel extends Base
   public maxRows: number = settings.propertyGrid.maximumRowsCount || settings.propertyGrid.maxRows;
   /**
    * @deprecated Use the [`maxRows`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#maxRows) property instead.
+   * @hidden
    * @since 2.0.0
    */
   public get maximumRowsCount() { return this.maxRows; }
@@ -1348,6 +1426,7 @@ export class SurveyCreatorModel extends Base
   public maxRateValues: number = settings.propertyGrid.maximumRateValues || settings.propertyGrid.maxRateValues;
   /**
    * @deprecated Use the [`maxRateValues`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#maxRateValues) property instead.
+   * @hidden
    * @since 2.0.0
    */
   public get maximumRateValues() { return this.maxRateValues; }
@@ -1414,6 +1493,7 @@ export class SurveyCreatorModel extends Base
   public set previewAllowSelectPage(val: boolean) { this.showPagesInTestSurveyTab = val; }
   /**
    * @deprecated Use the [`previewAllowSelectPage`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#previewAllowSelectPage) property instead.
+   * @hidden
    */
   public get showPagesInPreviewTab(): boolean { return this.showPagesInTestSurveyTab; }
   public set showPagesInPreviewTab(val: boolean) { this.showPagesInTestSurveyTab = val; }
@@ -1429,16 +1509,19 @@ export class SurveyCreatorModel extends Base
   public set previewAllowSimulateDevices(val: boolean) { this.showSimulatorInTestSurveyTab = val; }
   /**
    * @deprecated Use the [`previewAllowSimulateDevices`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#previewAllowSimulateDevices) property instead.
+   * @hidden
    */
   public get showSimulatorInPreviewTab(): boolean { return this.showSimulatorInTestSurveyTab; }
   public set showSimulatorInPreviewTab(val: boolean) { this.showSimulatorInTestSurveyTab = val; }
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
+   * @hidden
    * @since 2.0.0
    */
   public previewTheme: string = "default";
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
+   * @hidden
    * @since 2.0.0
    */
   public get themeForPreview() { return this.previewTheme; }
@@ -1588,6 +1671,7 @@ export class SurveyCreatorModel extends Base
   public set previewAllowSelectLanguage(val: boolean | string) { this.showDefaultLanguageInTestSurveyTab = val; }
   /**
    * @deprecated Use the [`previewAllowSelectLanguage`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#previewAllowSelectLanguage) property instead.
+   * @hidden
    */
   public get showDefaultLanguageInPreviewTab(): boolean | string { return this.showDefaultLanguageInTestSurveyTab; }
   public set showDefaultLanguageInPreviewTab(val: boolean | string) { this.showDefaultLanguageInTestSurveyTab = val; }
@@ -1603,17 +1687,20 @@ export class SurveyCreatorModel extends Base
   public set previewAllowHiddenElements(val: boolean) { this.showInvisibleElementsInTestSurveyTab = val; }
   /**
    * @deprecated Use the [`previewAllowHiddenElements`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#previewAllowHiddenElements) property instead.
+   * @hidden
    */
   public get showInvisibleElementsInPreviewTab(): boolean { return this.showInvisibleElementsInTestSurveyTab; }
   public set showInvisibleElementsInPreviewTab(val: boolean) { this.showInvisibleElementsInTestSurveyTab = val; }
 
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
+   * @hidden
    * @since 2.0.0
    */
   public previewAllowSelectTheme = true;
   /**
    * @deprecated Survey Creator no longer supports switching between UI themes in the Preview tab.
+   * @hidden
    * @since 2.0.0
    */
   get allowChangeThemeInPreview() { return this.previewAllowSelectTheme; }
@@ -1663,7 +1750,7 @@ export class SurveyCreatorModel extends Base
   }
   public onLocaleChanded: EventBase<SurveyCreatorModel, any> = this.addCreatorEvent<SurveyCreatorModel, any>();
   public updateLocalizedStrings(refreshPlugin: boolean = true): void {
-    this.toolbox.updateTitles();
+    this.toolbox.updateLocalizedStrings();
     if (refreshPlugin) {
       this.refreshPlugin();
       const selEl = this.selectedElement;
@@ -1735,6 +1822,28 @@ export class SurveyCreatorModel extends Base
    */
   public onActiveTabChanged: EventBase<SurveyCreatorModel, ActiveTabChangedEvent> = this.addCreatorEvent<SurveyCreatorModel, ActiveTabChangedEvent>();
   /**
+   * An event that is raised before the [JSON Editor tab](/survey-creator/documentation/end-user-guide/user-interface#json-editor-tab) lints the survey JSON schema.
+   *
+   * Use this event to customize linter options, for example, disable individual rules, change their severity, or declare known variables and functions.
+   *
+   * For information on event handler parameters, refer to descriptions within the interface.
+   *
+   * The following code overrides individual [linting rules](/form-library/documentation/survey-json-validation#linter-rules) to report unknown properties as warnings and disable checks for unknown references:
+   *
+   * ```js
+   * import { SurveyCreatorModel } from "survey-creator-core";
+   *
+   * const creator = new SurveyCreatorModel();
+   * creator.onLintSurvey.add((_, options) => {
+   *   options.lintOptions.rules["property/unknown"] = "warning";
+   *   options.lintOptions.rules["reference/unknown"] = "off";
+   * });
+   * ```
+   *
+   * [Documentation: Survey JSON Validation](/form-library/documentation/survey-json-validation (linkStyle))
+   */
+  public onLintSurvey: EventBase<SurveyCreatorModel, LintSurveyEvent> = this.addCreatorEvent<SurveyCreatorModel, LintSurveyEvent>();
+  /**
    * Gets or sets the currently displayed tab.
    *
    * Accepted values:
@@ -1779,6 +1888,7 @@ export class SurveyCreatorModel extends Base
   }
   /**
    * @deprecated Use the [`switchTab`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#switchTab) method instead.
+   * @hidden
    */
   public makeNewViewActive(tabName: string) {
     return this.switchTab(tabName);
@@ -1808,6 +1918,14 @@ export class SurveyCreatorModel extends Base
   }
   private get currentPlugin(): ICreatorPlugin {
     return this.getPlugin(this.activeTab);
+  }
+  /**
+   * Applies pending changes in the active tab to the survey configuration.
+   * @returns `true` if there are no pending changes or if the changes are applied successfully;  `false` if pending changes cannot be applied.
+   */
+  public applyPendingChanges(): boolean {
+    const plugin = this.currentPlugin;
+    return !plugin || !plugin.applyPendingChanges ? true : plugin.applyPendingChanges();
   }
 
   /**
@@ -1847,9 +1965,11 @@ export class SurveyCreatorModel extends Base
     }
     SvgRegistry.registerIcons(SvgThemeSets["v2"]);
     this.applyCreatorTheme(DefaultLight);
+    this.setSurfaceCssVariables(DefaultLight.cssVariables);
     this.previewDevice = options.previewDevice ?? "desktop";
     this.previewOrientation = options.previewOrientation;
     this.toolbarValue = new ToolbarActionContainer(this);
+    this.updateToolbar(this.toolbarValue);
     this.toolbarValue.locOwner = this;
     this.tabbedMenu = new TabbedMenuContainer(this);
     this.tabbedMenu.locOwner = this;
@@ -1874,7 +1994,11 @@ export class SurveyCreatorModel extends Base
   public updateToolboxIsCompact(newVal?: boolean) {
     if (!this.toolbox) return;
     const hasValue = newVal != undefined && newVal != null;
-    if (this.toolbox.forceCompact !== undefined) {
+    // Compact mode is the left/right rail (icon column + flyout). The sidebar
+    // hosts the full toolbox; the rail's 100vw scroller stretches that panel.
+    if (this.toolboxLocation == "sidebar") {
+      this.toolbox.isCompact = false;
+    } else if (this.toolbox.forceCompact !== undefined) {
       this.toolbox.isCompact = this.toolbox.forceCompact;
     } else if (this.toolboxLocation == "right") {
       this.toolbox.isCompact = this.showSidebar || (hasValue && newVal);
@@ -1956,8 +2080,9 @@ export class SurveyCreatorModel extends Base
   //#region Obsolete properties and functins
   public onShowPropertyGridVisiblityChanged: EventBase<SurveyCreatorModel, any> = this.addCreatorEvent<SurveyCreatorModel, any>();
   /**
-  * @deprecated Use the [`showSidebar`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#showSidebar) property instead.
-  */
+   * @deprecated Use the [`showSidebar`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#showSidebar) property instead.
+   * @hidden
+   */
   public get showPropertyGrid(): boolean {
     SurveyHelper.warnNonSupported("showPropertyGrid", "showSidebar");
     return this.showSidebar;
@@ -2161,9 +2286,14 @@ export class SurveyCreatorModel extends Base
     const tabs = this.initialTabs();
     this.setTabs(tabs);
   }
+  private updateToolbar(toolbar: ActionContainer) {
+    toolbar.containerCss = "svc-toolbar";
+    toolbar.setActionsAppearance({ style: "neutral", size: "small", mode: "tertiary" });
+  }
   private updateFooterToolbar(): void {
     if (!this.footerToolbar) {
-      this.footerToolbar = new FooterToolbarActionContainer();
+      this.footerToolbar = new ActionContainer();
+      this.updateToolbar(this.footerToolbar);
     }
     this.removePluginFooterActions("undoredo");
     this.tabs.forEach(tab => this.addPluginFooterActions(tab.id));
@@ -2436,9 +2566,6 @@ export class SurveyCreatorModel extends Base
    */
   protected initSurveyWithJSON(json: any, clearState: boolean): void {
     this.expandCollapseManager.clearExpandChoicesStates();
-    if (!json) {
-      json = { "headerView": "advanced" };
-    }
     this.existingPages = {};
     const survey = this.createSurvey({}, "designer", undefined, (survey: SurveyModel) => {
       survey.skeletonHeight = 188;
@@ -2851,11 +2978,10 @@ export class SurveyCreatorModel extends Base
     } else {
       let jsonValue = trustJSON ? this.parseJSON(value) : undefined;
       if (!trustJSON) {
-        const textWorker = new SurveyTextWorker(value);
+        // parse only: the text is applied whenever it is a JSON object, whatever the linter says
+        const textWorker = new SurveyTextWorker(value, { lint: false });
         if (textWorker.isJsonCorrect) {
           jsonValue = this.parseJSON(value);
-        } else if (!!textWorker.survey) {
-          jsonValue = textWorker.survey.toJSON();
         }
       }
       if (!!jsonValue) {
@@ -2877,6 +3003,7 @@ export class SurveyCreatorModel extends Base
     if (!!this.getSurveyJSONTextCallback) {
       return this.getSurveyJSONTextCallback().text;
     }
+    this.applyPendingChanges();
     return this.getSurveyTextFromDesigner();
   }
   public set text(value: string) {
@@ -2887,19 +3014,23 @@ export class SurveyCreatorModel extends Base
     if (this.viewType != "json") {
       return new JsonObject().toJsonObject(this.survey);
     }
-    var surveyJsonText = this.text;
-    var textWorker = new SurveyTextWorker(surveyJsonText);
-    if (textWorker.isJsonCorrect) {
-      return new JsonObject().toJsonObject(textWorker.survey);
-    }
-    return null;
+    const textWorker = new SurveyTextWorker(this.text, { lint: false });
+    if (!textWorker.isJsonCorrect) return null;
+    // the text normalized the way the survey saves it - through a model in design mode, so
+    // that loading it runs no expressions and no choicesByUrl requests
+    const survey = new SurveyModel();
+    survey.setDesignMode(true);
+    survey.fromJSON(this.parseJSON(this.text));
+    const res = new JsonObject().toJsonObject(survey);
+    survey.dispose();
+    return res;
   }
 
   public getObjectDisplayName(
     obj: Base,
     area: string,
-    reason: string = undefined,
-    displayName: string = undefined
+    reason?: string,
+    displayName?: string
   ): string {
     if (!displayName) {
       displayName = SurveyHelper.getObjectName(obj, this.useElementTitles);
@@ -2913,10 +3044,15 @@ export class SurveyCreatorModel extends Base
     area = area || this.getSurveyInstanceCreatedArea(reason);
     const element = area === "property-grid" && model ? model.obj : undefined;
     const survey = this.createSurveyCore(json, area, element);
-    if (reason !== "designer" && reason !== "preview" && reason !== "theme" && reason !== "property-grid" && reason !== "theme-tab:property-grid") {
+    survey.elementIdPrefix = this.getSurveyIdPrefix(area);
+    if (["designer", "preview", "theme", "property-grid", "theme-tab:property-grid",
+      "designer-tab:creator-settings:theme", "designer-tab:creator-settings:preset",
+      "translation_settings"].indexOf(reason) < 0) {
       survey.fitToContainer = false;
-      survey.applyTheme(designTabSurveyThemeJSON);
+      survey.applyTheme({ cssVariables: this.defaultSurfaceCssVariables });
       survey.gridLayoutEnabled = false;
+    } else {
+      survey["cssVariables"] = {};
     }
 
     if (reason === "theme") {
@@ -2974,15 +3110,27 @@ export class SurveyCreatorModel extends Base
     hash["translation_settings"] = "translation-tab:language-list";
     hash["translation_strings"] = "translation-tab:table";
     hash["translation_strings_header"] = "translation-tab:table-header";
+    hash["translation_source"] = "translation-tab:source-survey";
+    hash["translation_target"] = "translation-tab:target-survey";
     hash["cells-editor"] = "matrix-cell-values-popup-editor";
     hash["fast-entry"] = "table-values-popup-editor";
     hash["modal-question-editor"] = "matrix-cell-question-popup-editor";
     const res = hash[reason];
     return !!res ? res : reason;
   }
+  private getSurveyIdPrefix(area: string): string {
+    const words = (area || "").split(/[^a-zA-Z0-9]+/).filter(word => !!word);
+    if (words.length === 0) return "";
+    return words.map(word => word[0]).join("").toLowerCase() + "-";
+  }
   protected createSurveyCore(json: any = {}, area: string, element: Base): SurveyModel {
-    if (this.onSurveyInstanceSetupHandlers.isEmpty) return new SurveyModel(json);
+    if (this.onSurveyInstanceSetupHandlers.isEmpty) {
+      const model = new SurveyModel(json);
+      model.generateStylesheet = false;
+      return model;
+    }
     const model = new SurveyModel();
+    model.generateStylesheet = false;
     const options = { survey: model, area: area, element: element, json: json };
     this.onSurveyInstanceSetupHandlers.fire(this, options);
     model.fromJSON(options.json);
@@ -3160,6 +3308,9 @@ export class SurveyCreatorModel extends Base
    * This property allows you to get or set the JSON schema of a survey being configured. Alternatively, you can use the [`text`](#text) property.
    */
   public get JSON(): any {
+    // the JSON tab may hold text the survey does not have yet: whoever reads the schema while
+    // that tab is open gets the latest text that applies, the way leaving the tab would give it
+    this.applyPendingChanges();
     const json = (<any>this.survey).toJSON();
     return this.singlePageJSON(json);
   }
@@ -3310,11 +3461,13 @@ export class SurveyCreatorModel extends Base
       panel.elements.forEach(el => this.setNewNamesCore(el));
     } else {
       this.newQuestions.push(element);
-      const els = Array.isArray(element["templateElements"]) ? element["templateElements"] :
-        (Array.isArray(element["detailElements"]) ? element["detailElements"] : undefined);
-      if (els) {
-        els.forEach(el => this.setNewNamesCore(el));
-      }
+      //Nested elements: a dynamic panel template, a matrix detail panel or questions inside choices.
+      //Columns and multiple text items are filtered out - they are not questions/panels and keep their names.
+      SurveyHelper.getElements(element).forEach(el => {
+        if (SurveyHelper.isPanelOrQuestion(el)) {
+          this.setNewNamesCore(el);
+        }
+      });
     }
   }
   public createNewElement(json: any): IElement {
@@ -3369,6 +3522,7 @@ export class SurveyCreatorModel extends Base
   }
   /**
    * @deprecated Use the [`copyQuestion`](https://surveyjs.io/survey-creator/documentation/api-reference/survey-creator#copyQuestion) method instead.
+   * @hidden
    */
   public fastCopyQuestion(question: Base, selectCopy?: boolean): IElement {
     return this.copyQuestion(question, selectCopy);
@@ -3599,7 +3753,7 @@ export class SurveyCreatorModel extends Base
     }, 50);
   }
   public scrollToElement(elementPage: PageModel, selEl: any, el: HTMLElement) {
-    const scrollIntoViewOptions: ScrollIntoViewOptions = { block: "start", behavior: this.animationEnabled ? "smooth" : undefined };
+    const scrollIntoViewOptions: ScrollIntoViewOptions = { block: "start", behavior: this.animationEnabled && isAnimationEnabled() ? "smooth" : undefined };
     if (!!elementPage) {
       this.survey.scrollElementToTop({
         element: selEl,
@@ -3920,12 +4074,39 @@ export class SurveyCreatorModel extends Base
   }
   public setRootElement(element: HTMLElement) {
     this._rootElementValue = element;
+    ensureBaseThemeStyles(element);
     this.initKeyboardShortcuts(element);
+    // Creator's own controls (tabs, switchers, action buttons) carry `data-sv-tooltip` too;
+    // install the tooltip here so it does not depend on a survey action being rendered first.
+    // Passing the root (not its document) also covers the shadow root the creator is rendered in.
+    if (!!element) initTooltips(element);
     this.initResponsivityManager(element as HTMLDivElement);
+    this.subscribeToReducedMotion();
   }
   public unsubscribeRootElement() {
     this.removeKeyboardShortcuts(this._rootElementValue);
     this.resetResponsivityManager();
+    this.unsubscribeFromReducedMotion();
+  }
+  // Read only after mount: a class derived from the OS preference before the root exists
+  // would disagree with the CSS media query that covers the first paint.
+  @property({ defaultValue: false }) private isReducedMotion: boolean;
+  private reducedMotionUnsubscribe: () => void;
+  private updateReducedMotion(): void {
+    this.isReducedMotion = isReducedMotionPreferred();
+  }
+  private subscribeToReducedMotion(): void {
+    this.unsubscribeFromReducedMotion();
+    this.updateReducedMotion();
+    this.reducedMotionUnsubscribe = subscribeReducedMotionChange(() => {
+      if (this.isCreatorDisposed) return;
+      this.updateReducedMotion();
+    });
+  }
+  private unsubscribeFromReducedMotion(): void {
+    if (!this.reducedMotionUnsubscribe) return;
+    this.reducedMotionUnsubscribe();
+    this.reducedMotionUnsubscribe = undefined;
   }
   public initKeyboardShortcuts(rootNode: HTMLElement) {
     if (!!rootNode) {
@@ -4192,12 +4373,14 @@ export class SurveyCreatorModel extends Base
       item: item,
       allowEdit: itemOptions.allowEdit,
       allowDelete: itemOptions.allowDelete,
-      allowAdd: itemOptions.allowAdd
+      allowAdd: itemOptions.allowAdd,
+      allowDrag: itemOptions.allowDrag
     };
     this.onCollectionItemAllowOperations.fire(this, options);
     itemOptions.allowEdit = options.allowEdit;
     itemOptions.allowDelete = options.allowDelete;
     itemOptions.allowAdd = options.allowAdd;
+    itemOptions.allowDrag = options.allowDrag;
   }
   onItemValueAddedCallback(
     obj: Base,
@@ -4405,6 +4588,11 @@ export class SurveyCreatorModel extends Base
   }
   saveNo: number = 0;
   private _doSaveCore(onSaveComplete?: () => void) {
+    // the save that runs now carries everything the armed auto-save would have carried
+    if (!!this.autoSaveTimerId) {
+      clearTimeout(this.autoSaveTimerId);
+      this.autoSaveTimerId = null;
+    }
     this.setState("saving");
     if (this.saveSurveyFunc) {
       this.saveNo++;
@@ -4428,9 +4616,11 @@ export class SurveyCreatorModel extends Base
    * @see save
    */
   public saveSurvey() {
+    this.applyPendingChanges();
     this._doSaveCore();
   }
   public doSave() {
+    this.applyPendingChanges();
     this._doSaveCore();
   }
   public saveSurveyActionHandler() {
@@ -4462,6 +4652,8 @@ export class SurveyCreatorModel extends Base
    * @see saveTheme
    */
   public save() {
+    // before the state is read: the active tab may hold the very edit that makes it "modified"
+    this.applyPendingChanges();
     const themeSaveHandler = () => {
       if (this.hasPendingThemeChanges) {
         this._doSaveThemeCore(() => {
@@ -4639,12 +4831,14 @@ export class SurveyCreatorModel extends Base
 
     const newAction = createDropdownActionModel({
       iconName: "icon-more",
+      appearance: { style: "brand", mode: "tertiary", size: "small" },
+      showTitle: false,
+      iconSize: "auto",
       title: this.getLocString("ed.addNewQuestion"),
     }, {
       items: [],
       allowSelection: false,
       cssClass: "svc-creator-popup",
-      cssClasses: listComponentCss,
       verticalPosition: "bottom",
       horizontalPosition: "center",
       displayMode: this.isTouch ? "overlay" : "popup"
@@ -4719,7 +4913,7 @@ export class SurveyCreatorModel extends Base
           onSelectQuestionType(item.typeName, i.json);
         }
       }));
-      action.setSubItems({ items: innerItems, cssClasses: listComponentCss });
+      action.setSubItems({ items: innerItems });
     }
     return action;
   }
@@ -4751,6 +4945,16 @@ export class SurveyCreatorModel extends Base
     this.onElementAllowOperations.fire(this, options);
     options.allowDrag = options.allowDragging = options.allowDrag && options.allowDragging;
     return options;
+  }
+
+  // Rendered adorners compute the allowed operations (onElementAllowOperations,
+  // onPropertyGetReadOnly, onCollectionItemAllowOperations) when they are
+  // created. A host whose answers change while the designer is shown calls
+  // notifyPermissionsChanged(): the adorners listening to
+  // onPermissionsChanged recompute them.
+  public onPermissionsChanged: EventBase<SurveyCreatorModel, any> = this.addCreatorEvent<SurveyCreatorModel, any>();
+  public notifyPermissionsChanged(): void {
+    this.onPermissionsChanged.fire(this, {});
   }
 
   public getChoicesItemBaseTitle() {
@@ -4851,6 +5055,12 @@ export class SurveyCreatorModel extends Base
    */
   @property({ defaultValue: "right" }) sidebarLocation: "left" | "right";
 
+  // The collaboration strip's model, contributed by CollaborationPlugin. A
+  // reactive slot rather than a constructor-time field so that registering the
+  // plugin after the creator has been rendered still shows the strip. Typed as
+  // Base to keep creator-base free of a dependency on the plugin.
+  @property() collabBar: Base;
+
   /**
    * Specifies the visibility of the buttons that expand and collapse survey elements on the design surface.
    *
@@ -4910,6 +5120,9 @@ export class SurveyCreatorModel extends Base
   expandOnDragTimeOut: number = 1000;
 
   selectFromStringEditor: boolean;
+  // Set by the translation side-by-side form view to learn which editable string got the focus;
+  // the inline string editors call it on every focus while it is assigned.
+  onStringEditorFocusedCallback: (locStr: LocalizableString) => void;
 
   @property({
     defaultValue: false, onSet: (newValue: boolean, target: SurveyCreatorModel) => {
@@ -4919,8 +5132,55 @@ export class SurveyCreatorModel extends Base
     }
   }) isCreatorDisposed: boolean;
 
+  private variablePresetsValue: ISurveyVariablePresets;
+  private variablePresetsModelValue: SurveyVariablePresets;
+  /**
+   * Gets or sets a configuration that defines custom survey variables and named presets of their values.
+   *
+   * For more information, refer to [`ICreatorOptions.variablePresets`](https://surveyjs.io/survey-creator/documentation/api-reference/icreatoroptions#variablePresets).
+   * @see onVariablePresetsChanged
+   * @see onVariablePresetEditing
+   * @since 3.1.1
+   */
+  public get variablePresets(): ISurveyVariablePresets {
+    return this.variablePresetsValue;
+  }
+  public set variablePresets(val: ISurveyVariablePresets) {
+    const oldValue = this.variablePresetsValue;
+    if (val === oldValue) return;
+    this.variablePresetsValue = val;
+    this.variablePresetsModelValue?.dispose();
+    this.variablePresetsModelValue = undefined;
+    // Raised by hand rather than through @property: setPropertyValue skips a value that is
+    // deep-equal to the old one, and the companion would then keep reading the old object while
+    // the Preview tab, which follows this notification, would not know the container changed.
+    this.propertyValueChanged("variablePresets", oldValue, val);
+  }
+  // The survey-core companion over the container: variable names, the definition's questions and
+  // the preset lookup. It is cheap to construct - the definition survey is built inside it on the
+  // first call that needs one - so it is created on demand and thrown away with the container.
+  public get variablePresetsModel(): SurveyVariablePresets {
+    if (!this.variablePresetsModelValue) {
+      this.variablePresetsModelValue = new SurveyVariablePresets(this.variablePresetsValue);
+    }
+    return this.variablePresetsModelValue;
+  }
+  /**
+   * An event that is raised when the active [variable preset](#variablePresets) changes or when variable presets are edited. Handle this event to store the active preset selection and edited presets.
+   * @since 3.1.1
+   */
+  public onVariablePresetsChanged: EventBase<SurveyCreatorModel, VariablePresetsChangedEvent> = this.addCreatorEvent<SurveyCreatorModel, VariablePresetsChangedEvent>();
+  /**
+   * An event that is raised for each [preset](#variablePresets) displayed in the variable preset editor. Use this event to control whether users can edit or delete individual presets.
+   * @since 3.1.1
+   */
+  public onVariablePresetEditing: EventBase<SurveyCreatorModel, VariablePresetEditingEvent> = this.addCreatorEvent<SurveyCreatorModel, VariablePresetEditingEvent>();
+
   public dispose(): void {
     this.isCreatorDisposed = true;
+    this.unsubscribeFromReducedMotion();
+    this.variablePresetsModelValue?.dispose();
+    this.variablePresetsModelValue = undefined;
     this.tabs = [];
     Object.keys(this.plugins).forEach(pluginName => {
       const plugin = this.plugins[pluginName];
@@ -4935,15 +5195,32 @@ export class SurveyCreatorModel extends Base
   }
   @property({ defaultValue: true }) enableLinkFileEditor: boolean;
   public getRootCss() {
-    return new CssClassBuilder()
-      .append("svc-creator")
-      .append("svc-creator--mobile", this.isMobileView)
-      .append("svc-creator--touch", this.isTouch)
-      .append("svc-creator--disable-animations", !this.animationEnabled)
-      .toString();
+    // Read up front. Skipping the property while animations are off would leave Vue
+    // unaware of it, so a later OS preference change would not re-render the root.
+    const reducedMotion = this.isReducedMotion;
+    return toCssClasses(
+      "svc-creator",
+      "sd-theme-root",
+      "sjs-theme-overrides",
+      this.isMobileView && "svc-creator--mobile",
+      this.isTouch && "svc-creator--touch",
+      (reducedMotion || !this.animationEnabled) && "svc-creator--disable-animations"
+    );
   }
 
-  @property({ defaultValue: {} }) themeVariables: { [index: string]: string } = {};
+  @property({ defaultValue: {} }) private creatorCssVariables: { [index: string]: string } = {};
+  // The box-shadow reset variables travel inside the style binding itself: anything
+  // set imperatively on the root element's style is wiped whenever a renderer
+  // re-renders the attribute from themeVariables (angular writes [attr.style]
+  // wholesale on every theme change). The resets are static - creator themes never
+  // override the composite border-effect variables, and the reset's color stays a
+  // live var() reference - so they track the active theme without being recomputed.
+  public get themeVariables(): { [index: string]: string } {
+    return Object.assign({}, createBoxShadowResetVariables(), this.creatorCssVariables);
+  }
+  public set themeVariables(val: { [index: string]: string }) {
+    this.creatorCssVariables = val;
+  }
   /**
    * A theme for the Survey Creator UI.
    *
@@ -4972,7 +5249,16 @@ export class SurveyCreatorModel extends Base
 
   }
 
-  private patchLegacyCSSVariables(newCssVariable: any) {
+  public applySurfaceTheme(theme: ITheme): void {
+    this.setSurfaceCssVariables(theme.cssVariables);
+    const designerPlugin = this.getPlugin("designer", false) as TabDesignerPlugin;
+    if (designerPlugin) {
+      designerPlugin.deactivate();
+      designerPlugin.activate();
+    }
+  }
+
+  private patchLegacyCreatorCSSVariables(newCssVariable: any) {
     Object.keys(legacyCssVariables).forEach((variable) => {
       if (!!newCssVariable[variable]) {
         newCssVariable[legacyCssVariables[variable]] = newCssVariable[variable];
@@ -4985,9 +5271,12 @@ export class SurveyCreatorModel extends Base
     if (!theme) return;
     this.creatorTheme = theme;
 
+    this.setSurfaceCssVariables(theme.cssVariables);
+
     const newCssVariable = {};
-    assign(newCssVariable, DefaultLight.cssVariables, theme?.cssVariables);
-    this.patchLegacyCSSVariables(newCssVariable);
+    assign(newCssVariable, theme?.cssVariables);
+    this.patchLegacyCreatorCSSVariables(newCssVariable);
+    patchLegacyCSSVariables(newCssVariable);
     const designerPlugin = this.getPlugin("designer", false) as TabDesignerPlugin;
     if (designerPlugin && designerPlugin.model) {
       designerPlugin.model.updateSurfaceCssVariables();
@@ -4999,6 +5288,57 @@ export class SurveyCreatorModel extends Base
 
     if (isLight !== undefined) {
       this.preferredColorPalette = isLight ? "light" : "dark";
+    }
+  }
+
+  public defaultSurfaceCssVariables: { [index: string]: string };
+  public setSurfaceCssVariables(newDefaultSurveyCssVariables: { [index: string]: string }) {
+    this.defaultSurfaceCssVariables = { ...newDefaultSurveyCssVariables };
+    const cssVariablesToDelete = [
+      "--sjs2-base-unit-size",
+      "--sjs2-color-utility-surface-designer",
+      "--sjs2-color-project-brand-600",
+      "--sjs2-color-bg-brand-secondary",
+      "--sjs2-color-bg-brand-primary-dim",
+      "--sjs2-color-fg-brand-on-primary",
+      "--sjs2-color-fg-brand-primary-disabled",
+      "--sjs2-color-bg-accent-primary",
+      "--sjs2-color-bg-accent-secondary",
+      "--sjs2-color-bg-accent-secondary-dim",
+      "--sjs2-color-fg-accent-on-primary",
+      "--sjs2-color-fg-accent-primary-disabled",
+      "--sjs2-color-bg-basic-primary",
+      "--sjs2-color-bg-basic-primary-dim",
+      "--sjs2-color-fg-basic-primary",
+      "--sjs2-color-fg-basic-secondary",
+      "--sjs2-color-utility-surface-survey",
+      "--sjs2-color-bg-neutral-secondary",
+      "--sjs2-color-fg-neutral-primary",
+      "--sjs2-color-bg-basic-secondary",
+      "--sjs2-color-bg-basic-secondary-dim",
+      "--sjs2-color-component-input-default-line",
+      "--sjs2-color-component-formbox-default-bg",
+      "--sjs2-color-component-check-false-default-bg",
+      "--sjs2-color-border-basic-secondary",
+      "--sjs2-color-border-basic-secondary-overlay",
+      "--sjs2-color-bg-alert-primary",
+      "--sjs2-color-bg-alert-secondary",
+      "--sjs2-color-fg-alert-on-primary",
+      "--sjs2-color-bg-positive-primary",
+      "--sjs2-color-bg-positive-secondary",
+      "--sjs2-color-fg-positive-on-primary",
+      "--sjs2-color-bg-note-primary",
+      "--sjs2-color-bg-note-secondary",
+      "--sjs2-color-fg-note-on-primary",
+      "--sjs2-color-bg-warning-primary",
+      "--sjs2-color-bg-warning-secondary",
+      "--sjs2-color-fg-warning-on-primary"
+    ];
+    //cssVariablesToDelete.forEach(variable => delete this.defaultSurfaceCssVariables[variable]);
+
+    const designerPlugin = this.getPlugin("designer", false) as TabDesignerPlugin;
+    if (designerPlugin && designerPlugin.model) {
+      designerPlugin.model.updateUnitDictionaryFromTheme();
     }
   }
 
@@ -5040,12 +5380,12 @@ export class SurveyCreatorModel extends Base
    * - 1 - Allows first-level choice options to contain survey elements.
    * - 2 - Allows first- and second-level choice options to contain survey elements, and so on.
    *
-   * Default value: 0
+   * Default value: 2
    *
    * [View Demo](https://surveyjs.io/survey-creator/examples/nest-sub-questions-within-choice-options/ (linkStyle))
    * @since 2.3.11
    */
-  public maxChoiceContentNestingLevel: number = 0;
+  public maxChoiceContentNestingLevel: number = 2;
 
   /**
    * An event that is raised to determine whether in-place editing is allowed for an element on the design surface. Use this event to enable or disable in-place editing for specific elements.
@@ -5059,6 +5399,9 @@ export class SurveyCreatorModel extends Base
     const options = { element, item, propertyName: stringName, allow: !this.readOnly && !!isStringEditable(element, stringName) };
     this.onAllowInplaceEdit.fire(this, options);
     return options.allow;
+  }
+  public confirmActionAsync(message: string, callback: (res: boolean) => void, options?: IConfirmDialogOptions): void {
+    SurveySettings.confirmActionAsync(message, callback, { rootElement: this.rootElement, ...options });
   }
 }
 
@@ -5120,7 +5463,7 @@ export function initializeDesignTimeSurveyModel(model: any, creator: SurveyCreat
   model.locDescription.placeholder = "pe.surveyDescriptionPlaceholder";
 }
 
-function isContentElement(element: any) {
+export function isContentElement(element: any) {
   let current = element;
   while(!!current) {
     if (current.isContentElement) {

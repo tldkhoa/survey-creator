@@ -1,16 +1,24 @@
-import { Action, ComputedUpdater, CssClassBuilder, IAction, IsTouch, ItemValue, ListModel, PopupModel, QuestionFactory, QuestionTextModel, Serializer, createDropdownActionModel, createDropdownActionModelAdvanced, property, propertyArray } from "survey-core";
+import { Action, ActionContainer, ComputedUpdater, toCssClasses, IAction, IsTouch, ItemValue, ListModel, LocalizableString, PopupModel, QuestionFactory, QuestionTextModel, Serializer, createDropdownActionModel, createDropdownActionModelAdvanced, property, propertyArray } from "survey-core";
 import { parseColor } from "../utils/color-utils";
-import { listComponentCss } from "../components/list-theme";
 
 const DEFAULT_COLOR: string = "#000000";
 export class QuestionColorModel extends QuestionTextModel {
   @property() allowEmptyValue: boolean = false;
+
+  private getPopupWidthTarget(container: HTMLElement): HTMLElement {
+    if (!container) return undefined;
+    const root = container.closest(`[id="${this.id}"]`) as HTMLElement;
+    if (!root?.classList.contains("sd-formbox")) return undefined;
+    return root;
+  }
+
   constructor(name: string) {
     super(name);
     this.createItemValues("choices");
     this.registerFunctionOnPropertyValueChanged("choices", () => {
       this.updateChoices();
     });
+    this.createLocalizableString("selectCaption", this, false, true);
   }
 
   private getCorrectedValue(newValue: string): string {
@@ -76,13 +84,9 @@ export class QuestionColorModel extends QuestionTextModel {
     return this._renderedValue.toUpperCase();
   }
   public getSwatchCss() {
-    return new CssClassBuilder()
-      .append(this.cssClasses.swatch)
-      .append(this.cssClasses.swatchDefault, !this.renderedValue)
-      .append(this.cssClasses.swatchDisabled, this.isInputReadOnly)
-      .toString();
+    return toCssClasses(this.cssClasses.swatch, this.isInputReadOnly && this.cssClasses.swatchDisabled);
   }
-  public getSwatchStyle(): {[index: string]: string} {
+  public getSwatchStyle(): { [index: string]: string } {
     return { backgroundColor: this.renderedValue };
   }
   public get renderedColorValue() {
@@ -95,15 +99,11 @@ export class QuestionColorModel extends QuestionTextModel {
     super.onSurveyValueChanged(newValue);
     this.updateRenderedValue();
   }
-  private _dropdownAction: Action;
-
-  public get dropdownAction (): Action {
-    if (!this._dropdownAction) {
-      this._dropdownAction = this.createDropdownAction();
-    }
-    return this._dropdownAction;
+  protected createInputActions(): Array<Action> {
+    const res = super.createInputActions();
+    res.push(this.dropdownAction);
+    return res;
   }
-
   public get choices(): Array<ItemValue> {
     return this.getPropertyValue("choices");
   }
@@ -120,17 +120,30 @@ export class QuestionColorModel extends QuestionTextModel {
     }
   }
 
-  public get showDropdownAction() {
-    return !this.isValueEmpty(this.choices);
-  }
+  private _dropdownAction: Action;
 
+  public get dropdownAction(): Action {
+    if (!this._dropdownAction) {
+      this._dropdownAction = this.createDropdownAction();
+    }
+    return this._dropdownAction;
+  }
+  get locSelectCaption(): LocalizableString {
+    return this.getLocalizableString("selectCaption");
+  }
   public createDropdownAction(): Action {
-    const action = createDropdownActionModelAdvanced({ enabled: new ComputedUpdater<boolean>(() => !this.isInputReadOnly) as any }, {
+    const action = createDropdownActionModelAdvanced({
+      id: "chevron",
+      locTitle: this.locSelectCaption,
+      showTitle: false,
+      visible: new ComputedUpdater(() => !this.isValueEmpty(this.choices)),
+      iconName: new ComputedUpdater(() => this.cssClasses.colorDropdownIcon) as unknown as string,
+      enabled: new ComputedUpdater<boolean>(() => !this.isInputReadOnly),
+    }, {
       onSelectionChanged: (item) => {
         this.value = (<ItemValue><unknown>item).value;
       },
       items: this.choices,
-      cssClasses: listComponentCss,
     }, {
       showPointer: false,
       verticalPosition: "bottom",
@@ -143,20 +156,18 @@ export class QuestionColorModel extends QuestionTextModel {
     popupModel.displayMode = IsTouch ? "overlay" : "popup";
     popupModel.setWidthByTarget = true;
     popupModel.positionMode = "fixed";
-    popupModel.getTargetCallback = undefined;
+    popupModel.getTargetCallback = () => this.contentElement;
+    popupModel.getWidthTargetCallback = (container: HTMLElement) => this.getPopupWidthTarget(container);
     listModel.isItemSelected = (itemValue: ItemValue) => itemValue.value == this.value;
     return action;
   }
-
-  protected calcCssClasses(css: any): void {
-    const classes = super.calcCssClasses(css);
-    const dropdownAction = this.dropdownAction;
-    dropdownAction.cssClasses = { item: classes.colorDropdown };
-    dropdownAction.iconName = classes.colorDropdownIcon;
-    dropdownAction.iconSize = "auto" as any;
-    return classes;
+  public afterRenderQuestionElement(el: HTMLElement): void {
+    super.afterRenderQuestionElement(el);
+    this.contentElement = el;
+    if (this.contentElement.tagName === "INPUT") {
+      this.contentElement = this.contentElement.parentElement;
+    }
   }
-
   private updateChoices() {
     this.dropdownAction.popupModel.contentComponentData.model.setItems(this.choices);
   }

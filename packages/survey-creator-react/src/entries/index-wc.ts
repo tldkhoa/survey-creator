@@ -16,7 +16,9 @@ export * from "../adorners/QuestionRating";
 export * from "../adorners/QuestionWidget";
 export * from "../adorners/CellQuestion";
 export * from "../adorners/CellQuestionDropdown";
+export * from "../adorners/TranslationDropdownQuestion";
 export * from "../adorners/Page";
+export * from "../AddQuestionButton";
 export * from "../adorners/Panel";
 
 export * from "../LogoImage";
@@ -40,6 +42,7 @@ export * from "../side-bar/SideBarDefaultHeader";
 export * from "../side-bar/SideBarPropertyGridHeader";
 export * from "../side-bar/SideBarHeader";
 export * from "../side-bar/SideBar";
+export * from "../side-bar/SideBarLaunchCard";
 export * from "../tabs/translation/TranslationLineSkeleton";
 export * from "../tabs/translation/TranslateFromAction";
 export * from "../ActionButton";
@@ -55,6 +58,7 @@ export * from "../tabs/Preview";
 export * from "../side-bar/PropertyGridPlaceholder";
 export * from "../tabs/Theme";
 export * from "../tabs/translation/Translation";
+export * from "../tabs/translation/TranslationLocaleItem";
 export * from "../tabs/SurveySimulator";
 
 export * from "../events";
@@ -62,24 +66,26 @@ export * from "../side-bar/ObjectSelector";
 export * from "../side-bar/PropertyGrid";
 export * from "../components/Search";
 export * from "../components/ComponentContainer";
+export * from "../components/VariablesViewer";
+export * from "../components/IconItem";
 export * from "../Switcher";
+export * from "../CollabRow";
+export * from "../FloatingPanel";
 
 export * from "../tabs/JsonErrorItem";
-
+export * from "../tabs/ContainerTab";
 //custom questions
 export * from "../custom-questions/SpinEditor";
 export * from "../custom-questions/ColorItem";
 export * from "../custom-questions/ColorQuestion";
 export * from "../custom-questions/FileEditQuestion";
-export * from "../custom-questions/TextWithResetQuestion";
-export * from "../custom-questions/BooleanSwitch";
 
 export { editorLocalization, localization } from "survey-creator-core";
 export { settings } from "survey-creator-core";
 export { svgBundle } from "survey-creator-core";
 export { SurveyLogic, SurveyLogicUI } from "survey-creator-core";
 export { SurveyQuestionEditorDefinition } from "survey-creator-core";
-export { ISurveyCreatorOptions, IPropertyGridEditor } from "survey-creator-core";
+export type { ISurveyCreatorOptions, IPropertyGridEditor } from "survey-creator-core";
 export { ToolboxToolViewModel, PropertyGridEditorCollection } from "survey-creator-core";
 
 import { checkLibraryVersion } from "survey-core";

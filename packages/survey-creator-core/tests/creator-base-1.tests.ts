@@ -263,7 +263,7 @@ test("PageNavigatorViewModel", (): any => {
       }
     ]
   };
-  expect(model.popupModel.focusFirstInputSelector).toEqual(".svc-list__item--selected");
+  expect(model.popupModel.focusFirstInputSelector).toEqual(".sd-menu-item--selected");
   expect(model.items).toHaveLength(2);
   expect(model.items[0].active).toBeTruthy();
   expect(model.items[1].active).toBeFalsy();
@@ -1340,7 +1340,8 @@ test("Convert text question into dropdown", (): any => {
   var el = <QuestionDropdownModel>creator.selectedElement;
   expect(el.getType()).toEqual("dropdown");
   expect(el.choices).toHaveLength(3);
-  expect(el.choices[0].value).toEqual("Item 1");
+  expect(el.choices[0].value).toEqual("item1");
+  expect(el.choices[0].text).toEqual("Item 1");
 });
 test("Convert radiogroup question into dropdown, onQuestionCoverting", (): any => {
   var creator = new CreatorTester();
@@ -1355,7 +1356,7 @@ test("Convert radiogroup question into dropdown, onQuestionCoverting", (): any =
   var el = <QuestionDropdownModel>creator.selectedElement;
   expect(el.getType()).toEqual("dropdown");
   expect(el.choices).toHaveLength(3);
-  expect(el.choices[0].value).toEqual("Item 1");
+  expect(el.choices[0].value).toEqual("item1");
 
   objJSON = { choices: [5, 6] };
   creator.JSON = json;
@@ -1373,7 +1374,7 @@ test("Convert radiogroup question into dropdown, onQuestionCoverting", (): any =
   var el = <QuestionDropdownModel>creator.selectedElement;
   expect(el.getType()).toEqual("dropdown");
   expect(el.choices).toHaveLength(3);
-  expect(el.choices[0].value).toEqual("Item 1");
+  expect(el.choices[0].value).toEqual("item1");
 });
 test("Convert text question into single matrix", (): any => {
   var creator = new CreatorTester();
@@ -1386,9 +1387,11 @@ test("Convert text question into single matrix", (): any => {
   var el = <QuestionMatrixModel>creator.selectedElement;
   expect(el.getType()).toEqual("matrix");
   expect(el.columns).toHaveLength(3);
-  expect(el.columns[0].value).toEqual("Column 1");
+  expect(el.columns[0].value).toEqual("column1");
+  expect(el.columns[0].text).toEqual("Column 1");
   expect(el.rows).toHaveLength(2);
-  expect(el.rows[0].value).toEqual("Row 1");
+  expect(el.rows[0].value).toEqual("row1");
+  expect(el.rows[0].text).toEqual("Row 1");
 });
 test("Add panel after converting a panel into html generates a unique name, Bug#7793", (): any => {
   const creator = new CreatorTester();
@@ -2997,6 +3000,35 @@ test("Modify property editor via property grid survey", (): any => {
   expect(placeholderQuestion.textUpdateMode).toEqual("onTyping");
   expect(placeholderQuestion.dataList).toHaveLength(2);
 });
+test("createSurvey assigns a short elementIdPrefix derived from the survey area", (): any => {
+  const creator = new CreatorTester();
+  const getIdPrefix = (area: string): string => {
+    return creator.createSurvey({}, area, undefined, undefined, area).elementIdPrefix;
+  };
+  expect(getIdPrefix("designer-tab")).toEqual("dt-");
+  expect(getIdPrefix("property-grid")).toEqual("pg-");
+  expect(getIdPrefix("preview-tab")).toEqual("pt-");
+  expect(getIdPrefix("logic-rule:condition-editor")).toEqual("lrce-");
+  expect(getIdPrefix("translation-tab:language-list")).toEqual("ttll-");
+  expect(getIdPrefix("matrix-cell-values-popup-editor")).toEqual("mcvpe-");
+  expect(getIdPrefix("")).toEqual("");
+});
+test("Design surface and property grid surveys do not share element ids", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = { elements: [{ type: "text", name: "q1" }] };
+  const designerSurvey = creator.survey;
+  creator.selectElement(designerSurvey.getAllQuestions()[0]);
+  const propertyGridSurvey = creator.sidebar.getPageById("propertyGrid").componentData.survey;
+
+  expect(designerSurvey.elementIdPrefix).toEqual("dt-");
+  expect(propertyGridSurvey.elementIdPrefix).toEqual("pg-");
+
+  const designerQuestionId = designerSurvey.getAllQuestions()[0].renderedId;
+  const nameEditorId = propertyGridSurvey.getQuestionByName("name").renderedId;
+  expect(designerQuestionId.indexOf("dt-sq_")).toEqual(0);
+  expect(nameEditorId.indexOf("pg-sq_")).toEqual(0);
+  expect(designerQuestionId).not.toEqual(nameEditorId);
+});
 test("Modify property editor titleActions on event", (): any => {
   PropertyGridEditorCollection.register(new PropertyGridEditorMatrixItemValues());
   const creator = new CreatorTester();
@@ -3834,7 +3866,7 @@ test("get survey JSON with pageEditModeValue=single #2711", (): any => {
   try {
     let creator = new CreatorTester({ pageEditMode: "single" });
     creator.text = "";
-    expect(creator.JSON).toStrictEqual({ "headerView": "advanced" });
+    expect(creator.JSON).toStrictEqual({});
   } finally {
     surveySettings.designMode.showEmptyTitles = true;
     surveySettings.designMode.showEmptyDescriptions = true;
@@ -4689,6 +4721,39 @@ test("Panel and inner fields contain original names when a panel which is locate
   expect(panel4.elements).toHaveLength(1);
   const q5 = panel4.elements[0];
   expect(q5.name).toEqual("question2");
+});
+test("Questions nested into choices should get new names on copying a question, Bug#7963", (): any => {
+  const creator = new CreatorTester();
+  creator.JSON = {
+    elements: [
+      {
+        type: "checkbox",
+        name: "aiUsage",
+        choices: [
+          {
+            value: "used",
+            text: "I used AI",
+            elements: [
+              { type: "text", name: "aiTool" },
+              { type: "text", name: "aiPurpose" }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const question = creator.survey.getQuestionByName("aiUsage");
+  creator.copyQuestion(question);
+  expect(creator.survey.pages[0].questions).toHaveLength(2);
+  const copy = <QuestionCheckboxModel>creator.survey.pages[0].questions[1];
+  expect(copy.name).toEqual("question1");
+  const elements = copy.choices[0].elements;
+  expect(elements).toHaveLength(2);
+  expect(elements[0].name).toEqual("question2");
+  expect(elements[1].name).toEqual("question3");
+  const names = creator.survey.getAllQuestions(false, false, true).map(q => q.name);
+  expect(names).toHaveLength(6);
+  expect(new Set(names).size).toEqual(6);
 });
 test("Do not focus title on mobile", (): any => {
   const creator = new CreatorTester();

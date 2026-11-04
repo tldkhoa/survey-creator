@@ -5,7 +5,9 @@ import {
   MatrixDropdownRowModelBase,
   Action,
   property,
-  CssClassBuilder
+  PageModel,
+  LocalizableString,
+  ILocalizableOwner
 } from "survey-core";
 
 export function findAction(actions: Array<IAction>, id: string): IAction {
@@ -35,11 +37,11 @@ export function updateMatrixLogicExpandAction(question: QuestionMatrixDynamicMod
 }
 
 export function updateMatrixLogicRemoveAction(question: QuestionMatrixDynamicModel, actions: Array<IAction>, row: MatrixDynamicRowModel) {
-  updateMatrixRemoveAction(question, actions, row);
   const action = findAction(actions, "remove-row");
   if (!action) return;
-  action.iconSize = "auto";
   action.css = "sl-table__action-button sl-table__remove-button";
+  action.iconName = "icon-delete";
+  action.showTitle = false;
 }
 export function updateMatrixRemoveAction(
   question: QuestionMatrixDynamicModel,
@@ -51,7 +53,7 @@ export function updateMatrixRemoveAction(
   action.component = "sv-action-bar-item";
   action.iconName = "icon-delete";
   action.iconSize = "auto";
-  action.innerCss = "spg-action-button spg-action-button--danger";
+  action.innerCss = "";
   action.title = question.removeRowText;
   action.showTitle = false;
   action.visibleIndex = 10;
@@ -59,22 +61,42 @@ export function updateMatrixRemoveAction(
     question.removeRowUI(row);
   };
 }
-export function updateMatixActionsClasses(actions: Array<IAction>) {
-  actions.forEach(action => {
-    action.innerCss = `${action.innerCss || ""} spg-action-button--muted`;
+export function updateMatixActionsAppearance(actions: Array<IAction>) {
+  actions.forEach((action) => {
+    action.appearance = { style: "neutral", mode: "quaternary", size: "small" };
   });
-}
-
-export class MenuButton extends Action {
-  @property({ defaultValue: "icon" }) contentType: "icon" | "text-description-vertical";
-
-  public get buttonClassName(): string {
-    return new CssClassBuilder()
-      .append("svc-menu-action__button")
-      .append("svc-menu-action__button--with-subtitle", this.contentType === "text-description-vertical")
-      .append("svc-menu-action__button--disabled", this.disabled)
-      .append("svc-menu-action__button--pressed", this.pressed)
-      .append("svc-menu-action__button--selected", !!this.active)
-      .toString();
+  const detailAction = findAction(actions, "show-detail") as Action;
+  if (detailAction) {
+    detailAction.appearance = { style: "neutral", mode: "quaternary", size: "small" };
   }
+  const removeRowAction = findAction(actions, "remove-row") as Action;
+  if (removeRowAction) {
+    removeRowAction.appearance = { style: "alert", mode: "quaternary", size: "small" };
+  }
+}
+// A localizable string owned by an element of the edited survey is rendered by the creator's
+// inplace string editor (see getRendererForString in creator-base): the editor swaps the
+// rendered markdown for the source text as soon as it gets the focus, and a string shown in a
+// toolbar or in a dropdown is never edited there. This owner keeps the locale and the markdown
+// of the original owner and renders the string as a usual one.
+class ReadOnlyLocalizableOwner implements ILocalizableOwner {
+  constructor(private owner: ILocalizableOwner) { }
+  getLocale(): string { return this.owner.getLocale(); }
+  getMarkdownHtml(text: string, name: string, item?: any): string { return this.owner.getMarkdownHtml(text, name, item); }
+  getProcessedText(text: string): string { return this.owner.getProcessedText(text); }
+  getRenderer(): string { return undefined; }
+  getRendererContext(locStr: LocalizableString): any { return locStr; }
+}
+export function createReadOnlyLocString(owner: ILocalizableOwner, useMarkdown: boolean = false): LocalizableString {
+  return new LocalizableString(new ReadOnlyLocalizableOwner(owner), useMarkdown);
+}
+// Page titles support markdown, so a page selector item (the preview and the translation tabs)
+// shows its title via a localizable string that takes the markdown of the page - this is what
+// applies the survey onTextMarkdown callback to the title. getDisplayText converts the title
+// text of the current locale into the text to show, an empty title included.
+export function createPageSelectorLocTitle(page: PageModel, getDisplayText: (text: string) => string): LocalizableString {
+  const locTitle = createReadOnlyLocString(page, true);
+  locTitle.setJson(page.locTitle.getJson());
+  locTitle.onGetTextCallback = (text: string): string => getDisplayText(text);
+  return locTitle;
 }

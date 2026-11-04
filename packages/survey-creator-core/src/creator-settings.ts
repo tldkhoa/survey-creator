@@ -2,10 +2,12 @@ import {
   Base, IAction, ItemValue,
   JsonObjectProperty, MatrixDropdownColumn, Question,
   SurveyModel, ILocalizableString, PopupBaseViewModel, PageModel, ILocalizableOwner, LocalizableString,
-  settings as surveyLibSettings
+  settings as surveyLibSettings, SurveyVariablePresets
 } from "survey-core";
+import { localizableJSON } from "./localizable-json";
+import { SurveyHelper } from "./survey-helper";
 
-/**
+/*
  * List available question convert modes
  */
 export enum QuestionConvertMode {
@@ -19,54 +21,47 @@ export var settings = {
     sortByName: false,
     //Set it to \xef\xbb\xbf; to tell system that it is UTF8 file. You can use other prefix as well
     exportPrefix: "",
-    /**
+    /*
      * The maximum number of locales that user can select at once for translation
      */
     maximumSelectedLocales: 7,
-    /**
+    /*
      * The name of the translation export file in csv format
      */
-    exportFileName: "survey_translation.csv"
+    exportFileName: "survey_translation.csv",
+    /*
+     * On a multi-page survey with more elements (questions and panels, nested ones included) the
+     * Translation tab offers no "All Pages" choice and always shows a single page: the strings grid
+     * of the whole survey takes about 1 ms per element to build and render. 0 removes the limit.
+     */
+    maxElementsForAllPages: 500
   },
   themeEditor: {
     exportFileName: "survey_theme.json",
     defaultFontFamily: "Open Sans",
   },
-  operators: {
-    empty: [],
-    notempty: [],
-    equal: ["!file"],
-    notequal: ["!file"],
-    contains: ["checkbox", "text", "comment"],
-    notcontains: ["checkbox", "text", "comment"],
-    anyof: ["selectbase"],
-    noneof: ["selectbase"],
-    allof: ["checkbox"],
-    greater: ["!checkbox", "!imagepicker", "!boolean", "!file"],
-    less: ["!checkbox", "!imagepicker", "!boolean", "!file"],
-    greaterorequal: ["!checkbox", "!imagepicker", "!boolean", "!file"],
-    lessorequal: ["!checkbox", "!imagepicker", "!boolean", "!file"]
-  },
+  // The operator table lives in survey-core now (settings.logic.operators), shared with the Filter
+  // Control. The name stays for existing code and customizations.
+  get operators(): { [operator: string]: Array<string> } { return surveyLibSettings.logic.operators; },
+  set operators(val: { [operator: string]: Array<string> }) { surveyLibSettings.logic.operators = val; },
   defaultNewSurveyJSON: {},
   designer: {
-    /**
+    /*
      * The default question type on clicking Add Question button.
      */
     defaultAddQuestionType: "text",
-    /**
+    /*
      * Set this property to false, to hide "Add Question" button on designer surface
      */
     showAddQuestionButton: true
   },
   logic: {
     questionSortOrder: "asc",
-    get defaultOperator(): string { return settings.logic.defaultOperators.default; },
-    set defaultOperator(val: string) { settings.logic.defaultOperators.default = val; },
-    defaultOperators: {
-      default: "equal",
-      checkbox: "allof",
-      tagbox: "allof"
-    },
+    // The defaults live in survey-core now (settings.logic.defaultOperators).
+    get defaultOperator(): string { return surveyLibSettings.logic.defaultOperators.default; },
+    set defaultOperator(val: string) { surveyLibSettings.logic.defaultOperators.default = val; },
+    get defaultOperators(): { [questionType: string]: string } { return surveyLibSettings.logic.defaultOperators; },
+    set defaultOperators(val: { [questionType: string]: string }) { surveyLibSettings.logic.defaultOperators = val; },
     includeComplexQuestions: false,
     visibleActions: new Array<string>(),
     invisibleTriggers: new Array<string>(),
@@ -75,7 +70,7 @@ export var settings = {
     set openBracket(val: string) { openBracketValue = val; },
     get closeBracket(): string { return closeBracketValue || surveyLibSettings.expressionVariableDelimiters.end; },
     set closeBracket(val: string) { closeBracketValue = val; },
-    /**
+    /*
      * Set these properties to false if you don't want to update expressions on changing question and column names and on changing choices values
      */
     updateExpressionsOnChanging: {
@@ -83,14 +78,22 @@ export var settings = {
       columnName: true,
       choiceValue: true
     },
-    /**
+    /*
      * Set these properties to false if you don't want to update expressions on deleting question
      */
     updateExpressionsOnDeleting: {
       question: true
     }
   },
-  /**
+  // How much of a large survey the AI context of the expression assistant describes. Questions the
+  // current expression reads are never cut; the rest is cut in the order: the target's page, then
+  // calculated values and variables, then the other questions.
+  expressionAssistant: {
+    maxVariables: 150,
+    maxChoicesPerQuestion: 30,
+    maxExamples: 8,
+  },
+  /*
    * Determines which types of questions the conversion will be available for.
    */
   questionConvertMode: QuestionConvertMode.AllTypes,
@@ -114,24 +117,28 @@ export var settings = {
     allowExpandMultipleCategories: false
   },
   toolbox: {
-    /**
+    /*
      * Use it to change the default question JSON on dropping it into designer or converting questions
+     *
+     * A part of the JSON can be localizable. Mark it with the `localizableJSON` function and it is replaced
+     * with the JSON from the localization dictionary of the current Creator UI locale, `defaultJson.choices`
+     * in the example below, when the question is created.
      */
     defaultJSON: <{ [index: string]: any }>{
       dropdown: {
-        choices: ["Item 1", "Item 2", "Item 3"]
+        choices: localizableJSON("defaultJson.choices")
       },
       tagbox: {
-        choices: ["Item 1", "Item 2", "Item 3"]
+        choices: localizableJSON("defaultJson.choices")
       },
       checkbox: {
-        choices: ["Item 1", "Item 2", "Item 3"]
+        choices: localizableJSON("defaultJson.choices")
       },
       radiogroup: {
-        choices: ["Item 1", "Item 2", "Item 3"]
+        choices: localizableJSON("defaultJson.choices")
       },
       ranking: {
-        choices: ["Item 1", "Item 2", "Item 3"]
+        choices: localizableJSON("defaultJson.choices")
       },
       imagepicker: {
         imageFit: "cover"
@@ -140,29 +147,42 @@ export var settings = {
         imageFit: "cover",
         imageHeight: "auto",
         imageWidth: "100%"
+      },
+      matrix: {
+        columns: localizableJSON("defaultJson.columns"),
+        rows: localizableJSON("defaultJson.rows")
+      },
+      matrixdropdown: {
+        columns: localizableJSON("defaultJson.matrixColumns"),
+        rows: localizableJSON("defaultJson.rows"),
+        choices: [1, 2, 3, 4, 5]
+      },
+      matrixdynamic: {
+        columns: localizableJSON("defaultJson.matrixColumns"),
+        choices: [1, 2, 3, 4, 5]
       }
     }
   },
-  /**
+  /*
    * Notification settings
    */
   notifications: {
     lifetime: 2000
   },
-  /**
+  /*
    * Auto save parameters
    */
   autoSave: {
     delay: 500
   },
-  /**
+  /*
    * Drag Drop Settings
    */
   dragDrop: {
     restrictDragQuestionBetweenPages: false,
     allowDragToTheSameLine: true
   },
-  /**
+  /*
    * Creator layout settings
    */
   layout: {
@@ -181,6 +201,7 @@ export interface ICollectionItemAllowOperations {
   allowDelete: boolean;
   allowEdit: boolean;
   allowAdd: boolean;
+  allowDrag?: boolean;
 }
 
 export interface ICreatorPlugin {
@@ -188,6 +209,7 @@ export interface ICreatorPlugin {
   update?: () => void;
   deactivate?: () => boolean;
   canDeactivateAsync?: (onSuccess: () => void) => void;
+  applyPendingChanges?: () => boolean;
   defaultAllowingDeactivate?: () => boolean | undefined;
   dispose?: () => void;
   onDesignerSurveyPropertyChanged?: (obj: Base, propName: string) => void;
@@ -230,7 +252,7 @@ export interface ISurveyCreatorOptions {
   previewShowResults: boolean;
   showOneCategoryInPropertyGrid: boolean;
   trimValues: boolean;
-  getObjectDisplayName(obj: Base, area: string, reason: string, displayName: string): string;
+  getObjectDisplayName(obj: Base, area: string, reason: string, displayName?: string): string;
   getElementAddornerCssCallback(obj: Base, className: string): string;
   onCanShowPropertyCallback(
     object: any,
@@ -318,6 +340,9 @@ export interface ISurveyCreatorOptions {
     list: any[],
     variables: string[]
   ): string;
+  // The read side of the host variables (issue #7982), so that the condition editor can list them.
+  // Optional: only the creator model has a container to read.
+  variablePresetsModel?: SurveyVariablePresets;
   isConditionOperatorEnabled(questionName: string, question: Question, operator: string, isEnabled: boolean): boolean;
   onLogicGetTitleCallback(
     expression: string,
@@ -382,8 +407,10 @@ export class EmptySurveyCreatorOptions implements ISurveyCreatorOptions, ILocali
   showOneCategoryInPropertyGrid: boolean;
   trimValues: boolean;
 
-  getObjectDisplayName(obj: Base, area: string, reason: string, displayName: string): string {
-    return displayName;
+  //An empty displayName means the caller has no better text than the default one,
+  //so the default is derived here and not in every calling place
+  getObjectDisplayName(obj: Base, area: string, reason: string, displayName?: string): string {
+    return displayName || SurveyHelper.getObjectName(obj, this.useElementTitles);
   }
   onCanShowPropertyCallback(
     object: any,

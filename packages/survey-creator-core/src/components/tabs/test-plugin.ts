@@ -1,13 +1,16 @@
 import { notShortCircuitAnd } from "../../utils/utils";
-import { Action, ComputedUpdater, createDropdownActionModel, surveyCss, defaultThemeName, IAction, ListModel, PopupModel, surveyLocalization } from "survey-core";
+import { Action, ComputedUpdater, createDropdownActionModel, surveyCss, defaultThemeName, IAction, ListModel, PopupModel, surveyLocalization, IActionAppearance } from "survey-core";
 import { SurveyCreatorModel } from "../../creator-base";
 import { ICreatorPlugin } from "../../creator-settings";
 import { editorLocalization, getLocString } from "../../editorLocalization";
 import { simulatorDevices } from "../simulator";
 import { TestSurveyTabViewModel } from "./test";
-import { listComponentCss } from "../list-theme";
+import { VariablePresetsManager } from "../../variable-presets";
 
 export class TabTestPlugin implements ICreatorPlugin {
+  // The active variable preset (issue #7982). It lives with the plugin and not with the view model
+  // because the view model is rebuilt on every activation and the choice has to survive that.
+  public readonly variablePresets: VariablePresetsManager;
   private languageSelectorAction: Action;
   protected changeThemeAction: Action;
   private deviceSelectorAction: Action;
@@ -91,14 +94,25 @@ export class TabTestPlugin implements ICreatorPlugin {
   }
 
   constructor(private creator: SurveyCreatorModel) {
+    this.variablePresets = new VariablePresetsManager(creator);
     this.setPreviewTheme(this.creator.previewTheme);
     this.createActions().forEach(action => creator.toolbar.actions.push(action));
   }
+  public dispose(): void {
+    this.variablePresets.dispose();
+  }
   public activate(): void {
-    const tabModel = new TestSurveyTabViewModel(this.creator, this.simulatorTheme);
+    const tabModel = new TestSurveyTabViewModel(this.creator, this.simulatorTheme, this.variablePresets);
     tabModel.simulator.device = this.previewDevice || this.creator.previewDevice || "desktop";
     tabModel.simulator.landscape = this.creator.previewOrientation != "portrait";
     this.model = tabModel;
+    // once per model: update() runs again on the same model (a theme applied, a survey loaded)
+    tabModel.onPropertyChanged.add((sender, options) => {
+      if (options.name === "isRunning") {
+        this.invisibleToggleAction && (this.invisibleToggleAction.visible = tabModel.isRunning);
+        this.testAgainAction.visible = !tabModel.isRunning;
+      }
+    });
     this.update();
   }
   public update(): void {
@@ -115,12 +129,6 @@ export class TabTestPlugin implements ICreatorPlugin {
     this.updateActions();
 
     this.model.show();
-    this.model.onPropertyChanged.add((sender, options) => {
-      if (options.name === "isRunning") {
-        this.invisibleToggleAction && (this.invisibleToggleAction.visible = this.model.isRunning);
-        this.testAgainAction.visible = !this.model.isRunning;
-      }
-    });
   }
   public deactivate(): boolean {
     if (this.model) {
@@ -141,6 +149,7 @@ export class TabTestPlugin implements ICreatorPlugin {
     this.testAgainAction = new Action({
       id: "testSurveyAgain",
       visible: false,
+      appearance: { mode: "tertiary-surface", size: "large", style: "brand", showBorder: true },
       locTitleName: "ed.testSurveyAgain",
       action: () => {
         this.model.testAgain();
@@ -166,7 +175,6 @@ export class TabTestPlugin implements ICreatorPlugin {
         onSelectionChanged: (item: any) => { this.setDevice(item.id); },
         horizontalPosition: "center",
         cssClass: "svc-creator-popup",
-        cssClasses: listComponentCss,
         onHide: () => { this.deviceSelectorAction.enabled = true; },
         onShow: () => { this.deviceSelectorAction.enabled = false; }
       }, this.creator);
@@ -202,7 +210,7 @@ export class TabTestPlugin implements ICreatorPlugin {
         visible: false,
         action: () => {
           this.model.showInvisibleElements = !this.model.showInvisibleElements;
-          this.invisibleToggleAction.active = !this.invisibleToggleAction.active;
+          this.invisibleToggleAction.active = this.model.showInvisibleElements;
           this.invisibleToggleAction.title = getLocString(!this.model.showInvisibleElements ? "ts.showInvisibleElements" : "ts.hideInvisibleElements");
         }
       });
@@ -226,7 +234,6 @@ export class TabTestPlugin implements ICreatorPlugin {
       },
       horizontalPosition: "center",
       cssClass: "svc-creator-popup",
-      cssClasses: listComponentCss,
       onHide: () => { this.languageSelectorAction.enabled = true; },
       onShow: () => { this.languageSelectorAction.enabled = false; }
     }, this.creator);
@@ -262,6 +269,9 @@ export class TabTestPlugin implements ICreatorPlugin {
       iconSize: "auto",
       title: getLocString("ts.prevPage"),
       showTitle: false,
+      appearance: new ComputedUpdater<IActionAppearance>(() => {
+        return { style: "neutral", mode: "tertiary", size: this.creator.isMobileView ? "small" : "x-small" };
+      }) as unknown as IActionAppearance,
       needSeparator: <any>new ComputedUpdater<boolean>(() => {
         return this.creator.isMobileView;
       }),
@@ -275,6 +285,9 @@ export class TabTestPlugin implements ICreatorPlugin {
       iconSize: "auto",
       title: getLocString("ts.nextPage"),
       showTitle: false,
+      appearance: new ComputedUpdater<IActionAppearance>(() => {
+        return { style: "neutral", mode: "tertiary", size: this.creator.isMobileView ? "small" : "x-small" };
+      }) as unknown as IActionAppearance,
       visible: false
     });
     return items;

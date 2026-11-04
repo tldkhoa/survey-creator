@@ -28,6 +28,7 @@ import {
   SurveyElement,
   hasLicense,
   surveyLocalization,
+  IConfirmDialogOptions
 } from "survey-core";
 import { PageAdorner } from "../src/components/page";
 import { QuestionAdornerViewModel } from "../src/components/question";
@@ -241,13 +242,12 @@ test("ZoomIn/ZoomOut designer surface", (): any => {
   expect(creator.survey.widthScale).toBe(150);
   expect(designerTabModel["surfaceScale"]).toBe(150);
 
-  expect(designerTabModel.surfaceCssVariables["--ctr-surface-base-unit"]).toBe("12px");
-  expect(designerTabModel.surfaceCssVariables["--lbr-corner-radius-unit"]).toBe("12px");
-  expect(designerTabModel.surfaceCssVariables["--lbr-font-unit"]).toBe("12px");
-  expect(designerTabModel.surfaceCssVariables["--lbr-line-height-unit"]).toBe("12px");
-  expect(designerTabModel.surfaceCssVariables["--lbr-size-unit"]).toBe("12px");
-  expect(designerTabModel.surfaceCssVariables["--lbr-spacing-unit"]).toBe("12px");
-  expect(designerTabModel.surfaceCssVariables["--lbr-stroke-unit"]).toBe("1.5px");
+  expect(designerTabModel.surfaceCssVariables["--sjs2-base-unit-size"]).toBe("12px");
+  expect(designerTabModel.surfaceCssVariables["--sjs2-base-unit-spacing"]).toBe("12px");
+  expect(designerTabModel.surfaceCssVariables["--sjs2-base-unit-radius"]).toBe("12px");
+  expect(designerTabModel.surfaceCssVariables["--sjs2-base-unit-border-width"]).toBe("1.5px");
+  expect(designerTabModel.surfaceCssVariables["--sjs2-base-unit-font-size"]).toBe("12px");
+  expect(designerTabModel.surfaceCssVariables["--sjs2-base-unit-line-height"]).toBe("12px");
 });
 
 test("ZoomIn/ZoomOut actions limits", (): any => {
@@ -1266,3 +1266,24 @@ test("Do not count non  questions elements as unique, Bug#7398", () => {
   expect(questionName.hasErrors()).toBeTruthy();
   expect(question.name).toEqual("item2");
 });
+test("survey confirmActionAsync", () => {
+  const oldSettingsFunc = surveySettings.confirmActionAsync;
+  let rootElement = undefined;
+  surveySettings.confirmActionAsync = (message: string, callback: (res: boolean) => void, options?: IConfirmDialogOptions) => {
+    rootElement = options?.rootElement;
+  };
+  const creator = new CreatorTester();
+  creator["_rootElementValue"] = "creator_root_element" as any;
+  creator.confirmActionAsync("message_test", () => { });
+  expect(rootElement).toBe("creator_root_element");
+
+  creator.confirmActionAsync("message_test", () => { }, { rootElement: "document_root_element" as any });
+  expect(rootElement).toBe("document_root_element");
+
+  const options: IConfirmDialogOptions = {};
+  creator.confirmActionAsync("message_test", () => { }, options);
+  expect(rootElement).toBe("creator_root_element");
+  expect(options.rootElement).toBeUndefined();
+  surveySettings.confirmActionAsync = oldSettingsFunc;
+});
+

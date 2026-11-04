@@ -1,4 +1,4 @@
-import { Base, CssClassBuilder, property, SurveyModel } from "survey-core";
+import { Base, toCssClasses, property, SurveyModel } from "survey-core";
 import { SurveyCreatorModel } from "../creator-base";
 
 import "./simulator.scss";
@@ -92,11 +92,13 @@ export class SurveySimulatorModel extends Base {
   }
   public activateZoom = () => {
     const document = DomDocumentHelper.getDocument();
+    if (!document) return;
     document.addEventListener("keydown", this.listenTryToZoom);
     document.addEventListener("wheel", this.listenTryToZoomWithWheel, { passive: false });
   };
   public deactivateZoom = () => {
     const document = DomDocumentHelper.getDocument();
+    if (!document) return;
     document.removeEventListener("keydown", this.listenTryToZoom);
     document.removeEventListener("wheel", this.listenTryToZoomWithWheel);
   };
@@ -230,16 +232,16 @@ export class SurveySimulatorModel extends Base {
     };
   }
   public getRootCss(): string {
-    return new CssClassBuilder()
-      .append("svd-simulator-main")
-      .append("svd-simulator-main--frame", this.hasFrame)
-      .append("svd-simulator-main--desktop", this.device === "desktop")
-      .append("svd-simulator-main--running", this.isRunning)
-      .toString();
+    return toCssClasses(
+      "svd-simulator-main",
+      this.hasFrame && "svd-simulator-main--frame",
+      this.device === "desktop" && "svd-simulator-main--desktop",
+      this.isRunning && "svd-simulator-main--running"
+    );
   }
 }
 
-export var DEFAULT_MONITOR_DPI = (typeof DomWindowHelper.getWindow() !== "undefined" ? DomWindowHelper.getWindow().devicePixelRatio : 1) * 96;
+export var DEFAULT_MONITOR_DPI = (DomWindowHelper.getWindow()?.devicePixelRatio || 1) * 96;
 export var simulatorDevices: {
   [index: string]: {
     cssPixelRatio?: number,

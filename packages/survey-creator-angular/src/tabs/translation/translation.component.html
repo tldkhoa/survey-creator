@@ -4,15 +4,35 @@
       [placeholderTitleText]="model.placeholderTitleText"
       [placeholderDescriptionText]="model.placeholderDescriptionText">
     </svc-surface-placeholder>
-    <div *ngIf="!model.isEmpty" class="st-content">
-      <div class="svc-flex-column st-strings-wrapper">
-        <div class="svc-flex-row st-strings-header">
-          <survey-content [model]="model.stringsHeaderSurvey"></survey-content>
-        </div>
-        <div class="svc-flex-row svc-plugin-tab__content st-strings">
-          <survey-content [model]="model.stringsSurvey"></survey-content>
+    <ng-container *ngIf="!model.isEmpty">
+      <div *ngIf="stringsModel" class="st-content">
+        <div class="svc-flex-column st-strings-wrapper">
+          <div class="svc-flex-row st-strings-header">
+            <ng-container *ngFor="let s of [stringsModel.stringsHeaderSurvey]; trackBy: trackStringsSurveyBy">
+              <survey-content [model]="s"></survey-content>
+            </ng-container>
+          </div>
+          <div class="svc-flex-row svc-plugin-tab__content st-strings">
+            <ng-container *ngFor="let s of [stringsModel.stringsSurvey]; trackBy: trackStringsSurveyBy">
+              <survey-content [model]="s"></survey-content>
+            </ng-container>
+          </div>
         </div>
       </div>
-    </div>
+      <div *ngIf="sideBySideModel" [class]="sideBySideModel.sideBySideRootCss">
+        <div class="st-side-by-side__panes">
+          <div class="st-side-by-side__source" #sourceScrollContainer>
+            <ng-container *ngFor="let s of [sideBySideModel.sourceSurvey]; trackBy: trackStringsSurveyBy">
+              <survey-content [model]="s"></survey-content>
+            </ng-container>
+          </div>
+          <div *ngIf="sideBySideModel.targetSurvey" class="st-side-by-side__target" #targetScrollContainer>
+            <ng-container *ngFor="let s of [sideBySideModel.targetSurvey]; trackBy: trackStringsSurveyBy">
+              <survey-content [model]="s"></survey-content>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+    </ng-container>
   </div>
 </ng-template>

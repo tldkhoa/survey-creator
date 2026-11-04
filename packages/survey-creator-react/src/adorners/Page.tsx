@@ -45,10 +45,13 @@ export class CreatorSurveyPageComponent extends CreatorModelElement<
   }
   protected createModel(props: ICreatorSurveyPageComponentProps): void {
     if (this.model) {
-      this.model.attachToUI(props.page, this.rootRef.current);
+      this.model.dispose();
     }
     this.model = this.createPageAdorner(props.creator, props.page);
     this.model.isGhost = this.props.isGhost;
+    if (!!this.rootRef?.current) {
+      this.model.attachToUI(props.page, this.rootRef.current);
+    }
   }
   protected createPageAdorner(creator: SurveyCreatorModel, page: PageModel): PageAdorner {
     return new PageAdorner(creator, page);
@@ -62,6 +65,7 @@ export class CreatorSurveyPageComponent extends CreatorModelElement<
   }
   public componentDidUpdate(prevProps: any, prevState: any): void {
     super.componentDidUpdate(prevProps, prevState);
+    this.model.attachToUI(this.props.page, this.rootRef.current);
   }
   protected getUpdatedModelProps(): string[] {
     return ["creator", "page"];
@@ -117,7 +121,7 @@ export class CreatorSurveyPageComponent extends CreatorModelElement<
   }
   protected renderContent(): React.JSX.Element {
     if (!this.model.needRenderContent) {
-      return <div className={"svc-page__loading-content"}><LoadingIndicatorComponent></LoadingIndicatorComponent></div>;
+      return <div className={this.model.loadingContentCss}><LoadingIndicatorComponent></LoadingIndicatorComponent></div>;
     }
     return (
       <PageElementContent
@@ -128,6 +132,9 @@ export class CreatorSurveyPageComponent extends CreatorModelElement<
     );
   }
   protected renderHeader(): React.JSX.Element {
+    // The loading placeholder renders no header and no footer: reading their action containers builds them
+    // (and fires onElementGetActions / onPageGetFooterActions) for every page, rendered or not.
+    if (!this.model.needRenderContent) return null;
     const actions = (<div className="svc-page__content-actions">
       <SurveyActionBar model={this.model.actionContainer}></SurveyActionBar>
       {(this.model.topActionContainer.hasActions ? <SurveyActionBar model={this.model.topActionContainer}></SurveyActionBar> : null)}
@@ -145,6 +152,7 @@ export class CreatorSurveyPageComponent extends CreatorModelElement<
     );
   }
   protected renderFooter(): React.JSX.Element {
+    if (!this.model.needRenderContent) return null;
     return <SurveyActionBar model={this.model.footerActionsBar}></SurveyActionBar>;
   }
 }
